@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: juwan-platform
+  datasource:
+    url: "jdbc:mysql://127.0.0.1:3306/juwan_game?connectionTimeZone=Asia/Shanghai"
+    username: ${MYSQL_USER:juwan_app}
+    password: ${MYSQL_PASSWORD:}
+    hikari:
+      maximum-pool-size: 15
+      connection-timeout: 3000
+  sql:
+    init:
+      # 建表及种子脚本由空卷初始化或部署者导入。
+      mode: never
+
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  token-secret: "${APP_TOKEN_SECRET:}"
+  testing:
+    fixture-enabled: ${APP_TESTING_FIXTURE_ENABLED:false}
