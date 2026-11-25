@@ -11,14 +11,19 @@ import PlayerAvatar from '../components/identity/PlayerAvatar.vue'
 import MobileBottomDrawer from '../components/layout/MobileBottomDrawer.vue'
 import ResponsiveRoomLayout from '../components/layout/ResponsiveRoomLayout.vue'
 import ChatPanel from '../components/room/ChatPanel.vue'
+import MatchSettlementModal from '../components/room/MatchSettlementModal.vue'
 import RoomRulesFields from '../components/room/RoomRulesFields.vue'
 import SeatList from '../components/room/SeatList.vue'
 import { useBreakpoint } from '../composables/useBreakpoint'
 import { useServerCountdown } from '../composables/useServerCountdown'
+import DrawGuessStage from '../games/draw-guess/DrawGuessStage.vue'
+import GomokuBoardCanvas from '../games/gomoku/GomokuBoardCanvas.vue'
+import GomokuControls from '../games/gomoku/GomokuControls.vue'
 import { useAuthStore } from '../stores/auth'
 import { useRoomStore } from '../stores/room'
 import { useWsStore } from '../stores/ws'
 import { gameVisuals, roomStateLabels } from '../theme/gameVisuals'
+import type { GameCommand, Point } from '../ws/gameProtocol'
 import type { WsInputs } from '../ws/protocol'
 
 const route = useRoute()
@@ -30,10 +35,16 @@ const ws = useWsStore()
 const mobile = useBreakpoint()
 const code = computed(() => String(route.params.roomCode ?? ''))
 const snapshot = computed(() => room.snapshot)
+const gameSnapshot = computed(() => room.gameSnapshot)
+const gomoku = computed(() => gameSnapshot.value?.gameCode === 'GOMOKU' ? gameSnapshot.value : null)
+const drawGuess = computed(() => gameSnapshot.value?.gameCode === 'DRAW_GUESS' ? gameSnapshot.value : null)
 const game = computed(() => snapshot.value ? gameVisuals[snapshot.value.gameCode] : null)
 const actorId = computed(() => auth.session?.actorId ?? '')
 const mySeat = computed(() => snapshot.value?.seats.find((seat) => seat.actorId === actorId.value))
-const { serverNow, remainingMs } = useServerCountdown(() => snapshot.value?.phaseDeadlineTs)
+const phaseDeadline = computed(() => gomoku.value?.turnDeadlineTs
+  ?? drawGuess.value?.deadlineTs
+  ?? snapshot.value?.phaseDeadlineTs)
+const { serverNow, remainingMs } = useServerCountdown(phaseDeadline)
 const countdown = computed(() => Math.ceil(remainingMs.value / 1000))
 
 const loadError = ref('')
@@ -41,14 +52,30 @@ const editOpen = ref(false)
 const editingGame = shallowRef<GameSummary | null>(null)
 const editConfig = ref<RoomRules | null>(null)
 const leaveOpen = ref(false)
+const settlementOpen = ref(false)
 const pending = ref<string | null>(null)
 let pendingTimeout: number | undefined
 let syncRequest: string | null = null
 let syncVersion = 0
+let settlementTimer: number | undefined
 
 const interacting = computed(() => Boolean(snapshot.value && auth.token && ws.status === 'ONLINE' && !room.syncing))
 const disabled = computed(() => !interacting.value || pending.value !== null)
 const reconnecting = computed(() => ws.status === 'RECONNECTING')
+const canPlay = computed(() => !disabled.value && snapshot.value?.state === 'PLAYING' && !!mySeat.value)
+const canPlace = computed(() => {
+  const state = gomoku.value
+  if (!state || !canPlay.value || !state.currentTurnColor || remainingMs.value <= 0) {
+    return false
+  }
+  return actorId.value === (state.currentTurnColor === 'BLACK' ? state.blackActorId : state.whiteActorId)
+})
+const chatLabel = computed(() => {
+  if (room.chatChannel === 'SPECTATOR') {
+    return '打开旁观聊天'
+  }
+  return drawGuess.value?.phase === 'DRAWING' ? '打开猜词与聊天' : '打开公屏聊天'
+})
 const showMask = computed(() => {
   if (!reconnecting.value || ws.interruptedAt === null) {
     return false
@@ -87,6 +114,18 @@ watch(() => room.exit, (exit) => {
   }
 })
 
+watch(() => room.settlement?.matchNo, (matchNo) => {
+  window.clearTimeout(settlementTimer)
+  if (!matchNo) {
+    settlementOpen.value = false
+  } else if (room.settlement?.winningLine.length) {
+    // 让棋盘先呈现获胜连线，再打开可关闭的结算面板。
+    settlementTimer = window.setTimeout(() => settlementOpen.value = true, 400)
+  } else {
+    settlementOpen.value = true
+  }
+})
+
 const unsubscribe = ws.subscribe((frame) => {
   if (frame.reqId && frame.reqId === syncRequest) {
     syncRequest = null
@@ -114,6 +153,7 @@ onUnmounted(() => {
   unsubscribe()
   syncVersion += 1
   clearPending()
+  window.clearTimeout(settlementTimer)
   room.showChat(false)
   room.reset()
 })
@@ -151,7 +191,7 @@ function clearPending() {
 
 function sendAction<K extends keyof WsInputs>(type: K, data: WsInputs[K]) {
   if (disabled.value) {
-    return
+    return null
   }
 
   pending.value = ws.send(type, data)
@@ -164,6 +204,26 @@ function sendAction<K extends keyof WsInputs>(type: K, data: WsInputs[K]) {
       }
     }, 6000)
   }
+  return pending.value
+}
+
+function sendGameCommand(command: GameCommand) {
+  const state = gameSnapshot.value
+  if (!state || !canPlay.value) {
+    return null
+  }
+  const payload: GameCommand = state.gameCode === 'DRAW_GUESS'
+    ? { ...command, matchNo: state.matchNo, roundNo: state.roundNo, subRoundNo: state.subRoundNo }
+    : { ...command, matchNo: state.matchNo }
+
+  // 连续笔迹由画板跟踪每一批回执，普通操作仍复用房间的单请求防重。
+  return command.cmd === 'DRAW_STROKE_APPEND'
+    ? ws.send('GAME_CMD', payload)
+    : sendAction('GAME_CMD', payload)
+}
+
+function place([x, y]: Point) {
+  sendGameCommand({ cmd: 'PLACE_STONE', x, y })
 }
 
 async function openRules() {
@@ -267,7 +327,7 @@ function returnToLobby(prefill = false) {
         #{{ code }} <Copy :size="14" aria-hidden="true" />
       </button>
       <span
-        v-if="snapshot?.phaseDeadlineTs"
+        v-if="phaseDeadline"
         class="countdown tabular-numbers"
         :class="{ urgent: countdown <= 10 }"
       >
@@ -325,8 +385,29 @@ function returnToLobby(prefill = false) {
             <p>{{ game.name }}</p>
             <h1>{{ snapshot.roomName }}</h1>
           </div>
+          <NButton v-if="room.settlement" secondary size="small" @click="settlementOpen = true">查看结算</NButton>
         </div>
-        <div v-if="snapshot && game" class="stage-content">
+        <GomokuControls
+          v-if="gomoku && snapshot"
+          :key="gomoku.matchNo"
+          :snapshot="gomoku"
+          :actor-id="actorId"
+          :seats="snapshot.seats"
+          :disabled="!canPlay"
+          @command="sendGameCommand"
+        >
+          <GomokuBoardCanvas :snapshot="gomoku" :mobile="mobile" :can-place="canPlace" @place="place" />
+        </GomokuControls>
+        <DrawGuessStage
+          v-else-if="drawGuess"
+          :key="drawGuess.matchNo"
+          :snapshot="drawGuess"
+          :sync-version="room.gameSyncVersion"
+          :actor-id="actorId"
+          :disabled="!canPlay"
+          :send="sendGameCommand"
+        />
+        <div v-else-if="snapshot && game" class="stage-content">
           <div class="stage-icon"><component :is="game.icon" :size="44" aria-hidden="true" /></div>
           <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
           <p v-if="snapshot.state === 'WAITING'">在座玩家准备后，房主可发起开局。</p>
@@ -366,7 +447,8 @@ function returnToLobby(prefill = false) {
       <MobileBottomDrawer
         v-if="snapshot"
         :unread="room.unread"
-        :latest="room.messages.at(-1)"
+        :latest="room.visibleMessages.at(-1)"
+        :chat-label="chatLabel"
         @chat-visible="room.showChat($event)"
       >
         <template #seats>
@@ -386,6 +468,17 @@ function returnToLobby(prefill = false) {
       </MobileBottomDrawer>
     </template>
   </ResponsiveRoomLayout>
+
+  <MatchSettlementModal
+    v-if="room.settlement"
+    v-model:show="settlementOpen"
+    :settled="room.settlement"
+    :actor-id="actorId"
+    :host="snapshot?.hostActorId === actorId"
+    :disabled="disabled"
+    @play-again="sendAction('ROOM_RETURN_WAITING', {})"
+    @leave="confirmLeave"
+  />
 
   <NModal
     v-model:show="editOpen"

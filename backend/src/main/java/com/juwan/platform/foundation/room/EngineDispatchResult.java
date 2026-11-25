@@ -47,6 +47,24 @@ public record EngineDispatchResult(
         public OutboundPacket {
             targetActorIds = Set.copyOf(targetActorIds);
         }
+
+        public static OutboundPacket gameEvent(Object payload) {
+            return new OutboundPacket(
+                    TargetScope.ALL_IN_ROOM,
+                    Set.of(),
+                    "GAME_EVENT",
+                    payload
+            );
+        }
+
+        public static OutboundPacket privateGameEvent(String actorId, Object payload) {
+            return new OutboundPacket(
+                    TargetScope.DIRECT_ACTORS,
+                    Set.of(actorId),
+                    "GAME_EVENT",
+                    payload
+            );
+        }
     }
 
     /** 房间定时回调以服务端内部命令进入引擎，客户端不能使用该入口。 */

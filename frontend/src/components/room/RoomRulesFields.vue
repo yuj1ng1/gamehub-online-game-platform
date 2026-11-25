@@ -30,14 +30,7 @@ function changeRule(rule: Partial<RuleConfig>) {
 const playerLimit = computed({
   get: () => model.value.maxPlayers,
   set: (next: number) => {
-    const previous = model.value.maxPlayers
     model.value.maxPlayers = next
-    if (props.game.gameCode === 'DRAW_GUESS') {
-      const previousRecommendation = previous <= 3 ? 2 : 1
-      if (model.value.ruleConfig.maxRounds === previousRecommendation) {
-        changeRule({ maxRounds: next <= 3 ? 2 : 1 })
-      }
-    }
     if (props.game.gameCode === 'UNDERCOVER') {
       changeRule({
         enableBlankRole: next >= 4 && blankEnabled.value,
@@ -45,6 +38,10 @@ const playerLimit = computed({
       })
     }
   },
+})
+const drawRounds = computed({
+  get: () => model.value.ruleConfig.maxRounds ?? null,
+  set: (maxRounds: RuleConfig['maxRounds']) => changeRule({ maxRounds }),
 })
 </script>
 
@@ -84,11 +81,13 @@ const playerLimit = computed({
 
   <div v-else-if="game.gameCode === 'DRAW_GUESS'" class="field-block">
     <label :for="idPrefix + '-rounds'">作画大轮数</label>
-    <select :id="idPrefix + '-rounds'" v-model="model.ruleConfig.maxRounds" class="form-control">
+    <select :id="idPrefix + '-rounds'" v-model="drawRounds" class="form-control">
+      <option :value="null">自动 · 按开局人数</option>
       <option :value="1">1 轮</option>
       <option :value="2">2 轮</option>
       <option :value="3">3 轮</option>
     </select>
+    <small class="field-hint">2～3 人默认 2 轮，4～6 人默认 1 轮。</small>
   </div>
 
   <template v-else-if="game.gameCode === 'UNDERCOVER'">

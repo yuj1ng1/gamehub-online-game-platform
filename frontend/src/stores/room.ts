@@ -1,15 +1,22 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
+import { unpackGameSnapshot } from '../ws/gameProtocol'
+import type { GameSnapshot, MatchSettled } from '../ws/gameProtocol'
 import type { ChatMessage, Downstream, RoomSnapshot } from '../ws/protocol'
+import { useAuthStore } from './auth'
+import { updateDrawGuess, updateGomoku } from './gameState'
 
 const CHAT_HISTORY_LIMIT = 100
 
 /** 房间公开快照、当前舞台快照与聊天未读状态，仅接收当前路由房间的事件。 */
 export const useRoomStore = defineStore('room', () => {
+  const auth = useAuthStore()
   const roomCode = ref<string | null>(null)
   const snapshot = shallowRef<RoomSnapshot | null>(null)
-  const gameSnapshot = shallowRef<unknown>(null)
+  const gameSnapshot = shallowRef<GameSnapshot | null>(null)
+  const gameSyncVersion = ref(0)
+  const settlement = shallowRef<MatchSettled | null>(null)
   const messages = shallowRef<ChatMessage[]>([])
   const unread = ref(0)
   const chatVisible = ref(false)
@@ -18,12 +25,24 @@ export const useRoomStore = defineStore('room', () => {
   let instanceId: string | null = null
   let lastSeq = -1
 
+  const chatChannel = computed<ChatMessage['channel']>(() => {
+    const current = snapshot.value
+    if (current?.state !== 'PLAYING' || !['DRAW_GUESS', 'UNDERCOVER'].includes(current.gameCode)) {
+      return 'PUBLIC'
+    }
+    const me = current.seats.find((seat) => seat.actorId === auth.session?.actorId)
+    return me && !me.eliminated ? 'PUBLIC' : 'SPECTATOR'
+  })
+  const visibleMessages = computed(() => messages.value.filter((message) => message.channel === chatChannel.value))
+  watch(chatChannel, () => unread.value = 0, { flush: 'sync' })
+
   function reset(code: string | null = null) {
     roomCode.value = code
     instanceId = null
     lastSeq = -1
     snapshot.value = null
     gameSnapshot.value = null
+    settlement.value = null
     messages.value = []
     unread.value = 0
     exit.value = null
@@ -34,6 +53,21 @@ export const useRoomStore = defineStore('room', () => {
     chatVisible.value = visible
     if (visible) {
       unread.value = 0
+    }
+  }
+
+  function setRoom(data: RoomSnapshot) {
+    if (data.matchNo !== snapshot.value?.matchNo) {
+      gameSnapshot.value = null
+      settlement.value = null
+    }
+    snapshot.value = data
+  }
+
+  function addChat(message: ChatMessage) {
+    messages.value = [...messages.value.slice(1 - CHAT_HISTORY_LIMIT), message]
+    if (message.channel === chatChannel.value && !chatVisible.value) {
+      unread.value += 1
     }
   }
 
@@ -48,14 +82,16 @@ export const useRoomStore = defineStore('room', () => {
         lastSeq = -1
         messages.value = []
         gameSnapshot.value = null
+        settlement.value = null
         unread.value = 0
       }
       if (frame.seq !== null && frame.seq < lastSeq) {
         return
       }
       lastSeq = frame.seq ?? lastSeq
-      snapshot.value = frame.data
-      syncing.value = false
+      setRoom(frame.data)
+      // 对局中要等同一次 ROOM_SYNC 的本人视角快照，才允许继续发指令。
+      syncing.value = frame.data.matchNo !== null
       return
     }
 
@@ -79,10 +115,7 @@ export const useRoomStore = defineStore('room', () => {
         if (frame.data.reason === 'LEFT' && !('seats' in frame.data)) {
           exit.value = { reason: 'LEFT', closed: false }
         } else if ('seats' in frame.data) {
-          if (frame.data.matchNo !== snapshot.value.matchNo) {
-            gameSnapshot.value = null
-          }
-          snapshot.value = frame.data
+          setRoom(frame.data)
         }
         break
       case 'ROOM_PLAYER_OFFLINE':
@@ -106,13 +139,51 @@ export const useRoomStore = defineStore('room', () => {
         exit.value = { reason: frame.data.reason, closed: true }
         break
       case 'CHAT_MESSAGE':
-        messages.value = [...messages.value.slice(1 - CHAT_HISTORY_LIMIT), frame.data]
-        if (!chatVisible.value) {
-          unread.value += 1
-        }
+        addChat(frame.data)
         break
       case 'GAME_SNAPSHOT':
-        gameSnapshot.value = frame.data
+        if (frame.data.matchNo === snapshot.value.matchNo && frame.data.gameCode === snapshot.value.gameCode) {
+          gameSnapshot.value = unpackGameSnapshot(frame.data)
+          gameSyncVersion.value += 1
+          syncing.value = false
+        }
+        break
+      case 'GAME_EVENT':
+        if (gameSnapshot.value?.gameCode === 'GOMOKU') {
+          gameSnapshot.value = updateGomoku(gameSnapshot.value, frame.data)
+        } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
+          gameSnapshot.value = updateDrawGuess(gameSnapshot.value, frame.data)
+          if (frame.data.eventType === 'DRAW_PLAYER_GUESSED') {
+            const { actorId, nickname, scoreGain } = frame.data
+            addChat({
+              msgId: 'guess-' + frame.seq,
+              channel: chatChannel.value,
+              senderActorId: actorId,
+              nickname,
+              avatarCode: snapshot.value.seats.find((seat) => seat.actorId === actorId)?.avatarCode ?? '',
+              content: '猜中了答案（+' + scoreGain + ' 分）',
+              ts: frame.serverTs,
+              system: true,
+            })
+          }
+        }
+        break
+      case 'MATCH_SETTLED':
+        if (frame.data.matchNo !== snapshot.value.matchNo || frame.data.gameCode !== snapshot.value.gameCode) {
+          break
+        }
+        settlement.value = frame.data
+        if (gameSnapshot.value?.gameCode === 'GOMOKU') {
+          gameSnapshot.value = {
+            ...gameSnapshot.value,
+            currentTurnColor: null,
+            turnDeadlineTs: null,
+            pendingNegotiation: null,
+            winningLine: frame.data.winningLine,
+          }
+        } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
+          gameSnapshot.value = { ...gameSnapshot.value, phase: 'FINISHED', deadlineTs: null, candidateWords: null }
+        }
         break
     }
   }
@@ -121,7 +192,10 @@ export const useRoomStore = defineStore('room', () => {
     roomCode,
     snapshot,
     gameSnapshot,
-    messages,
+    gameSyncVersion,
+    settlement,
+    chatChannel,
+    visibleMessages,
     unread,
     syncing,
     exit,

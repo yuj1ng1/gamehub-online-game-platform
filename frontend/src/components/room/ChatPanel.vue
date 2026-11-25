@@ -26,16 +26,31 @@ const timestamp = new Intl.DateTimeFormat('zh-CN', {
 })
 
 const spectatorOnly = computed(() => {
-  const snapshot = room.snapshot
-  if (!snapshot || snapshot.state !== 'PLAYING' || !['UNDERCOVER', 'DRAW_GUESS'].includes(snapshot.gameCode)) {
-    return false
-  }
-  const me = snapshot.seats.find((seat) => seat.actorId === auth.session?.actorId)
-  return !me || me.eliminated
+  return room.chatChannel === 'SPECTATOR'
 })
-const visibleMessages = computed(() => room.messages.filter((message) =>
-  message.channel === (spectatorOnly.value ? 'SPECTATOR' : 'PUBLIC'),
-))
+const visibleMessages = computed(() => room.visibleMessages)
+const draw = computed(() => room.snapshot?.state === 'PLAYING' && room.gameSnapshot?.gameCode === 'DRAW_GUESS'
+  ? room.gameSnapshot
+  : null)
+const lockText = computed(() => {
+  const actor = auth.session?.actorId
+  if (!actor || !draw.value || spectatorOnly.value) {
+    return ''
+  }
+  if (draw.value.drawerActorId === actor) {
+    return '作画回合不可发言'
+  }
+  return draw.value.guessedActorIds.includes(actor) ? '您已猜中，等待本轮结束' : ''
+})
+const placeholder = computed(() => {
+  if (spectatorOnly.value) {
+    return '在旁观频道讨论'
+  }
+  if (lockText.value) {
+    return lockText.value
+  }
+  return draw.value?.phase === 'DRAWING' ? '输入猜测，未猜中将作为聊天发送' : '给房内玩家留言'
+})
 const offline = computed(() => ws.status !== 'ONLINE' || room.syncing)
 const count = computed(() => Array.from(draft.value.trim()).length)
 
@@ -50,6 +65,12 @@ watch(() => ws.status, (status) => {
     pending.value = null
   }
 })
+watch(lockText, (message) => {
+  if (message) {
+    draft.value = ''
+    input.value?.blur()
+  }
+})
 
 const unsubscribe = ws.subscribe((frame) => {
   if (!pending.value || frame.reqId !== pending.value) {
@@ -58,8 +79,12 @@ const unsubscribe = ws.subscribe((frame) => {
   if (frame.type === 'ERROR_ACK') {
     pending.value = null
     toast.warning(frame.msg)
-  } else if (frame.type === 'CHAT_MESSAGE') {
+  } else if (frame.type === 'CHAT_MESSAGE'
+      || (frame.type === 'GAME_EVENT' && frame.data.eventType === 'DRAW_GUESS_HIT')) {
     pending.value = null
+    if (frame.type === 'GAME_EVENT' && frame.data.eventType === 'DRAW_GUESS_HIT') {
+      toast.success('+' + frame.data.scoreGain + ' 分！第 ' + frame.data.rankOrder + ' 名猜中')
+    }
     if (draft.value === submittedText) {
       draft.value = ''
     }
@@ -75,7 +100,7 @@ onUnmounted(() => {
 })
 
 function send() {
-  if (offline.value || pending.value || count.value < 1 || count.value > 100) {
+  if (offline.value || lockText.value || pending.value || count.value < 1 || count.value > 100) {
     return
   }
 
@@ -91,7 +116,7 @@ function send() {
       <span class="field-hint tabular-numbers">{{ count }}/100</span>
     </div>
     <p v-if="spectatorOnly" class="spectator-hint">
-      发言仅其他观战者与出局玩家可见。
+      旁观隔离频道 · 发言仅其他观战者与出局玩家可见。
     </p>
     <div
       ref="log"
@@ -102,7 +127,7 @@ function send() {
       <p v-if="!visibleMessages.length" class="field-hint quiet">还没有聊天消息</p>
       <article v-for="message in visibleMessages" :key="message.msgId" class="chat-entry">
         <PlayerAvatar :code="message.avatarCode" :size="27" />
-        <div class="bubble">
+        <div class="bubble" :class="{ 'guess-message': message.system }">
           <div class="message-meta">
             <strong>{{ message.nickname }}</strong>
             <time class="tabular-numbers" :datetime="new Date(message.ts).toISOString()">
@@ -119,8 +144,8 @@ function send() {
         v-model="draft"
         class="form-control"
         aria-label="聊天内容"
-        :placeholder="spectatorOnly ? '在旁观频道讨论' : '给房内玩家留言'"
-        :disabled="offline"
+        :placeholder="placeholder"
+        :disabled="offline || !!lockText"
         :aria-invalid="count > 100"
         @focus="$emit('focusChange', true)"
         @blur="$emit('focusChange', false)"
@@ -129,7 +154,7 @@ function send() {
         type="primary"
         attr-type="submit"
         aria-label="发送聊天"
-        :disabled="offline || !count || count > 100"
+        :disabled="offline || !!lockText || !count || count > 100"
         :loading="pending !== null"
       >
         <Send :size="17" aria-hidden="true" />
@@ -192,6 +217,11 @@ function send() {
 
 .bubble p {
   white-space: pre-wrap;
+}
+
+.guess-message {
+  color: #166534;
+  background: var(--status-success-soft);
 }
 
 .message-meta {

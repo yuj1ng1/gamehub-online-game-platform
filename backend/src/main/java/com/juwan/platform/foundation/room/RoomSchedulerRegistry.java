@@ -42,7 +42,8 @@ public class RoomSchedulerRegistry {
         Task task = new Task(
                 room.roomInstanceId(),
                 room.matchNo(),
-                room.phaseEpoch()
+                room.phaseEpoch(),
+                deadlineTs
         );
         tasks.computeIfAbsent(room.roomInstanceId(), ignored -> new HashMap<>()).put(key, task);
         task.future = executor.schedule(
@@ -103,6 +104,16 @@ public class RoomSchedulerRegistry {
                     || task.phaseEpoch != room.phaseEpoch()) {
                 return;
             }
+            if (clock.millis() < task.deadlineTs) {
+                // 线程池按相对时间唤醒，系统时钟回拨时继续等待原服务端截止时刻。
+                schedule(
+                        room,
+                        key,
+                        task.deadlineTs,
+                        callback
+                );
+                return;
+            }
             callback.run();
         } catch (RuntimeException exception) {
             log.error(
@@ -126,16 +137,19 @@ public class RoomSchedulerRegistry {
         private final UUID roomInstanceId;
         private final String matchNo;
         private final long phaseEpoch;
+        private final long deadlineTs;
         private ScheduledFuture<?> future;
 
         private Task(
                 UUID roomInstanceId,
                 String matchNo,
-                long phaseEpoch
+                long phaseEpoch,
+                long deadlineTs
         ) {
             this.roomInstanceId = roomInstanceId;
             this.matchNo = matchNo;
             this.phaseEpoch = phaseEpoch;
+            this.deadlineTs = deadlineTs;
         }
     }
 }

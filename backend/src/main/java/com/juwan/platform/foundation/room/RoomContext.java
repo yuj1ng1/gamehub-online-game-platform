@@ -36,6 +36,8 @@ public final class RoomContext {
     long lastActionTs;
     MatchStartContext match;
     Object gameState;
+    Object rematchToken;
+    MatchSettlementView settlement;
 
     RoomContext(
             String roomCode,
@@ -87,6 +89,30 @@ public final class RoomContext {
 
     public MatchStartContext match() {
         return match;
+    }
+
+    /** 只保留最近一次成功开局所需的不可变续局信息。 */
+    public Object rematchToken() {
+        requireLock();
+        return rematchToken;
+    }
+
+    /** 游戏引擎只读取席位在线状态与宽限期，不接触会话连接。 */
+    public boolean isSeatOnline(String actorId) {
+        requireLock();
+        Member member = seats.get(actorId);
+        return member != null && member.online();
+    }
+
+    public Long seatGraceDeadline(String actorId) {
+        requireLock();
+        Member member = seats.get(actorId);
+        return member == null || member.grace == null ? null : member.grace.deadlineTs();
+    }
+
+    public int seatedCount() {
+        requireLock();
+        return seats.size();
     }
 
     public void advancePhase() {

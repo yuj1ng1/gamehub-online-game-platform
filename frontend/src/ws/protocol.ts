@@ -1,5 +1,6 @@
 import type { BanDetails } from '../api/auth'
 import type { GameCode, RoomRules, RoomState } from '../api/room'
+import type { GameCommand, GameEvent, GameWireSnapshot, MatchSettled } from './gameProtocol'
 
 export interface PlayerIdentity {
   actorId: string
@@ -37,6 +38,7 @@ export interface ChatMessage {
   avatarCode: string
   content: string
   ts: number
+  system?: boolean
 }
 
 interface Presence {
@@ -58,7 +60,7 @@ export interface WsInputs {
   ROOM_LEAVE: Record<string, never>
   /** 发送纯文本，频道与接收范围由服务端按当前视角裁定。 */
   CHAT_SEND: { content: string }
-  GAME_CMD: { cmd: string } & Record<string, unknown>
+  GAME_CMD: GameCommand
 }
 
 interface WsOutputs {
@@ -75,9 +77,10 @@ interface WsOutputs {
   ROOM_CLOSED: { roomInstanceId: string; reason: 'IDLE_TIMEOUT' | 'EMPTY_SEATS' }
   ROOM_FORCE_DISMISSED: { reason: string }
   CHAT_MESSAGE: ChatMessage
-  /** 游戏快照只定向本人，具体载荷由对应游戏阶段定义。 */
-  GAME_SNAPSHOT: unknown
-  GAME_EVENT: unknown
+  /** 局内快照总是按接收者视角单独发送。 */
+  GAME_SNAPSHOT: GameWireSnapshot
+  GAME_EVENT: GameEvent
+  MATCH_SETTLED: MatchSettled
   ERROR_ACK: { reqId: string | null; code: number; msg: string; detail?: unknown }
 }
 
@@ -119,10 +122,11 @@ const outputTypes = {
   CHAT_MESSAGE: true,
   GAME_SNAPSHOT: true,
   GAME_EVENT: true,
+  MATCH_SETTLED: true,
   ERROR_ACK: true,
 } satisfies Record<keyof WsOutputs, true>
 
-/** 在 transport 层校验信封字段，保留约定以外的游戏载荷给对应舞台处理。 */
+/** 在 transport 层校验信封字段，局内载荷使用按事件类型区分的协议。 */
 export function decodeEnvelope(raw: unknown): Downstream | null {
   if (typeof raw !== 'string') {
     return null

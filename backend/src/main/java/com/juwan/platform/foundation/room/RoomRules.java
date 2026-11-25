@@ -148,7 +148,8 @@ public class RoomRules {
                 defaults
         );
         config.fieldNames().forEachRemaining(key -> {
-            if (!sanitized.containsKey(key)) {
+            if (!sanitized.containsKey(key)
+                    && !(code == GameCode.DRAW_GUESS && key.equals("maxRounds") && config.get(key).isNull())) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "存在不支持的房间规则");
             }
         });
@@ -179,16 +180,19 @@ public class RoomRules {
                 yield Map.of("stepLimitSec", seconds);
             }
             case DRAW_GUESS -> {
-                int recommended = players <= 3 ? 2 : 1;
-                int rounds = integer(
-                        input,
-                        "maxRounds",
-                        defaults == null ? recommended : defaults.path("maxRounds").asInt(recommended)
-                );
-                if (rounds < 1 || rounds > 3) {
+                JsonNode rounds = input.path("maxRounds");
+                if (rounds.isMissingNode() && defaults != null) {
+                    rounds = defaults.path("maxRounds");
+                }
+                // 自动轮数取实际开局人数，建房时的上限可能大于最终在座人数。
+                if (rounds.isMissingNode() || rounds.isNull()) {
+                    yield Map.of();
+                }
+                if (!rounds.isIntegralNumber() || !rounds.canConvertToInt()
+                        || rounds.intValue() < 1 || rounds.intValue() > 3) {
                     throw new BizException(ErrorCode.PARAM_INVALID, "画猜大轮数须为 1~3");
                 }
-                yield Map.of("maxRounds", rounds);
+                yield Map.of("maxRounds", rounds.intValue());
             }
             case UNDERCOVER -> {
                 int undercover = integer(

@@ -10,7 +10,7 @@ export function defaultRoomRules(game: GameSummary): RoomRules {
       ruleConfig = { stepLimitSec: config.stepLimitSec ?? 45 }
       break
     case 'DRAW_GUESS':
-      ruleConfig = { maxRounds: config.maxRounds ?? (maxPlayers <= 3 ? 2 : 1) }
+      ruleConfig = { maxRounds: config.maxRounds ?? null }
       break
     case 'UNDERCOVER':
       ruleConfig = {

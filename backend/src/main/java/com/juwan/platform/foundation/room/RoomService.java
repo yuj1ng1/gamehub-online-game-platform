@@ -1,7 +1,6 @@
 package com.juwan.platform.foundation.room;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.common.filter.InputSanitizer;
@@ -234,6 +233,7 @@ public class RoomService {
                         "PLAYER_OFFLINE",
                         null
                 );
+                playerPresenceChanged(room, member, false, now);
             }
         } finally {
             room.lock.unlock();
@@ -291,6 +291,7 @@ public class RoomService {
                         "PLAYER_RECONNECTED",
                         null
                 );
+                playerPresenceChanged(room, member, true, now);
             }
             room.lastActionTs = now;
             sync(
@@ -574,6 +575,7 @@ public class RoomService {
                     room,
                     member,
                     data,
+                    reply,
                     now
             );
             default -> throw new BizException(ErrorCode.PARAM_INVALID);
@@ -608,6 +610,15 @@ public class RoomService {
                     snapshot,
                     reqId
             );
+            if (room.state == RoomState.SETTLING && room.settlement != null) {
+                notifications.direct(
+                        room,
+                        member,
+                        "MATCH_SETTLED",
+                        room.settlement,
+                        reqId
+                );
+            }
         }
     }
 
@@ -687,6 +698,7 @@ public class RoomService {
         if (engine == null) {
             throw new BizException(ErrorCode.ROOM_STATE_INVALID, "该游戏对局尚未开放");
         }
+        engine.verifyStart(room);
 
         String matchNo = matchNumbers.next(room.roomCode, Instant.ofEpochMilli(now));
         List<MatchStartContext.Participant> players = room.seats.values().stream()
@@ -701,6 +713,7 @@ public class RoomService {
         GameInitResult init = engine.initMatch(room, start);
         room.match = start;
         room.gameState = init.gameState();
+        room.rematchToken = init.rematchToken();
         long previousPhase = room.phaseEpoch();
         RoomStateMachine.transition(room, RoomState.PLAYING);
         room.lastActionTs = now;
@@ -710,11 +723,6 @@ public class RoomService {
                 "MATCH_STARTED",
                 reply
         );
-        applyEngineResult(
-                room,
-                init.dispatch(),
-                previousPhase
-        );
         Stream.concat(room.seats.values().stream(), room.spectators.values().stream())
                 .forEach(viewer -> sync(
                         room,
@@ -722,6 +730,12 @@ public class RoomService {
                         null,
                         now
                 ));
+        applyEngineResult(
+                room,
+                init.dispatch(),
+                previousPhase,
+                null
+        );
     }
 
     private MatchStartContext.Participant freezeParticipant(Member member) {
@@ -740,9 +754,10 @@ public class RoomService {
             RoomContext room,
             Member member,
             JsonNode data,
+            Reply reply,
             long now
     ) {
-        if (room.state != RoomState.PLAYING || member.seatNo < 0 || member.eliminated) {
+        if (room.state != RoomState.PLAYING || member.seatNo < 0 || member.eliminated || !member.online()) {
             throw new BizException(ErrorCode.ROOM_STATE_INVALID);
         }
 
@@ -754,48 +769,58 @@ public class RoomService {
         if (command == null || command.isBlank() || command.length() > 64) {
             throw new BizException(ErrorCode.PARAM_INVALID);
         }
-        handleEngineCommand(
+        if (data.has("matchNo") && !room.matchNo().equals(data.path("matchNo").textValue())) {
+            throw new BizException(ErrorCode.GAME_ACTION_DENIED, "对局已更新，请重试");
+        }
+
+        long previousPhase = room.phaseEpoch();
+        EngineDispatchResult result = engines.get(room.gameCode).handleCommand(
                 room,
                 member.principal().actorId(),
                 command,
                 data,
                 now
         );
-    }
-
-    private void handleEngineCommand(
-            RoomContext room,
-            String actorId,
-            String command,
-            JsonNode payload,
-            long now
-    ) {
-        long previousPhase = room.phaseEpoch();
-        EngineDispatchResult result = engines.get(room.gameCode).handleCommand(
-                room,
-                actorId,
-                command,
-                payload,
-                now
-        );
         room.lastActionTs = now;
         applyEngineResult(
                 room,
                 result,
-                previousPhase
+                previousPhase,
+                reply
+        );
+    }
+
+    private void playerPresenceChanged(RoomContext room, Member member, boolean online, long now) {
+        if (room.state != RoomState.PLAYING) {
+            return;
+        }
+        long previousPhase = room.phaseEpoch();
+        EngineDispatchResult result = engines.get(room.gameCode).onPlayerPresenceChanged(
+                room,
+                member.principal().actorId(),
+                online,
+                now
+        );
+        applyEngineResult(
+                room,
+                result,
+                previousPhase,
+                null
         );
     }
 
     private void applyEngineResult(
             RoomContext room,
             EngineDispatchResult result,
-            long previousPhase
+            long previousPhase,
+            Reply reply
     ) {
         MatchSettledEvent.Settlement settlement = result.settlementPayload();
         boolean settled = settlement != null && room.state == RoomState.PLAYING;
         if (settled) {
             timers.cancelRoom(room);
             RoomStateMachine.transition(room, RoomState.SETTLING);
+            room.settlement = MatchSettlementView.from(room, settlement);
             room.lastActionTs = clock.millis();
         }
 
@@ -819,7 +844,7 @@ public class RoomService {
                     room,
                     packet.msgType(),
                     packet.payload(),
-                    null,
+                    reply,
                     target -> switch (packet.scope()) {
                         case ALL_IN_ROOM -> true;
                         case SEATED_ONLY -> target.seatNo >= 0 && !target.eliminated;
@@ -833,6 +858,12 @@ public class RoomService {
                     room,
                     "MATCH_SETTLED",
                     null
+            );
+            notifications.broadcast(
+                    room,
+                    "MATCH_SETTLED",
+                    room.settlement,
+                    reply
             );
             publishSettlement(room, settlement);
         }
@@ -862,7 +893,8 @@ public class RoomService {
         applyEngineResult(
                 room,
                 result,
-                previousPhase
+                previousPhase,
+                null
         );
     }
 
@@ -890,6 +922,7 @@ public class RoomService {
         timers.cancelRoom(room);
         room.gameState = null;
         room.match = null;
+        room.settlement = null;
         for (Member seat : room.seats.values()) {
             seat.ready = false;
             seat.eliminated = false;
@@ -933,20 +966,29 @@ public class RoomService {
                 && (room.gameCode == GameCode.DRAW_GUESS || room.gameCode == GameCode.UNDERCOVER);
         boolean spectator = sender.seatNo < 0 || sender.eliminated;
         if (isolated && !spectator && room.gameCode == GameCode.DRAW_GUESS) {
-            // 猜词应先由引擎判定。这里只提供净化后的纯文本，避免提前脱敏改变正确答案。
-            handleEngineCommand(
+            // 必须在平台禁言与 DFA 处理之前判定正确答案，命中后不能再进入公屏路由。
+            long previousPhase = room.phaseEpoch();
+            var guess = engines.get(room.gameCode).handleChat(
                     room,
                     principal.actorId(),
-                    "CHAT_SEND",
-                    JsonNodeFactory.instance.objectNode().put("content", content),
+                    content,
                     now
             );
-            return;
+            if (guess.isPresent()) {
+                room.lastActionTs = now;
+                applyEngineResult(
+                        room,
+                        guess.orElseThrow(),
+                        previousPhase,
+                        reply
+                );
+                return;
+            }
         }
         if (principal.isMuted(ClockUtil.toBusinessTime(Instant.ofEpochMilli(now)))) {
             throw new BizException(ErrorCode.USER_MUTED);
         }
-        if (isolated && !spectator) {
+        if (isolated && !spectator && room.gameCode == GameCode.UNDERCOVER) {
             throw new BizException(ErrorCode.ROOM_STATE_INVALID, "场上玩家请通过对局发言入口提交");
         }
 
@@ -989,7 +1031,8 @@ public class RoomService {
                 applyEngineResult(
                         room,
                         result,
-                        previousPhase
+                        previousPhase,
+                        null
                 );
             }
         } finally {

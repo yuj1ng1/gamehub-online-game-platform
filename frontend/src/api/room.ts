@@ -6,7 +6,7 @@ export type RoomFilter = 'WAITING' | 'PLAYING'
 
 export interface RuleConfig {
   stepLimitSec?: 30 | 45 | 60
-  maxRounds?: 1 | 2 | 3
+  maxRounds?: 1 | 2 | 3 | null
   undercoverCount?: 1 | 2
   enableBlankRole?: boolean
   difficulty?: 'BEGINNER' | 'INTERMEDIATE'

@@ -10,6 +10,7 @@ import PageTabs from '../PageTabs.vue'
 defineProps<{
   unread: number
   latest?: ChatMessage
+  chatLabel: string
 }>()
 
 const emit = defineEmits<{ chatVisible: [value: boolean] }>()
@@ -53,7 +54,7 @@ function show(which: string) {
       @click="show('chat')"
     >
       <MessageCircle :size="19" aria-hidden="true" />
-      <span class="summary">{{ latest ? latest.nickname + ' · ' + latest.content : '打开公屏聊天' }}</span>
+      <span class="summary">{{ latest ? latest.nickname + ' · ' + latest.content : chatLabel }}</span>
       <span v-if="unread" class="unread tabular-numbers">{{ unread > 99 ? '99+' : unread }}</span>
     </button>
   </div>
