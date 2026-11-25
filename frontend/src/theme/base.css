@@ -76,6 +76,74 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.form-stack,
+.field-block {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.field-block {
+  gap: var(--space-1);
+}
+
+.field-block label,
+.field-label {
+  font-weight: 600;
+}
+
+.form-control {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+
+.form-control::placeholder {
+  color: var(--text-secondary);
+}
+
+.form-control[aria-invalid='true'] {
+  border-color: var(--status-danger);
+}
+
+.field-error {
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+
+.field-hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.dialog-card {
+  width: min(calc(100vw - 32px), 460px);
+  border-radius: var(--radius-modal);
+}
+
+@media (max-width: 767.98px) {
+  .form-control {
+    font-size: 16px;
+  }
+
+  .form-stack .n-button,
+  .dialog-actions .n-button {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 767.98px) {
   .page {
     gap: var(--space-4);

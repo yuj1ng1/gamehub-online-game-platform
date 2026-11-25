@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 interface PageTab {
   id: string
@@ -13,7 +13,15 @@ const props = defineProps<{
   tabs: readonly [PageTab, ...PageTab[]]
 }>()
 
-const selected = ref(props.tabs[0].id)
+const model = defineModel<string>()
+const fallback = ref(props.tabs[0].id)
+const selected = computed({
+  get: () => model.value ?? fallback.value,
+  set: (value: string) => {
+    fallback.value = value
+    model.value = value
+  },
+})
 
 /**
  * 键盘按标准页签行为移动焦点，同步选择对应面板。

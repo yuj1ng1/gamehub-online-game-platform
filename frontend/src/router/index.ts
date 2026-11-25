@@ -1,7 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
-type Role = 'GUEST' | 'USER' | 'ADMIN'
+import type { Role } from '../api/auth'
+import { useAuthStore } from '../stores/auth'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -13,7 +14,7 @@ declare module 'vue-router' {
 const authenticatedRoles = ['GUEST', 'USER', 'ADMIN'] as const
 
 /**
- * 第 06 册的六个页面入口及其角色要求，供认证接入后的守卫消费。
+ * 第 06 册的页面入口及角色要求，HTTP 权限仍由服务端独立校验。
  */
 const routes: RouteRecordRaw[] = [
   {
@@ -72,6 +73,21 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
+})
+
+router.beforeEach((to) => {
+  const auth = useAuthStore()
+  const allowedRoles = to.meta.roles
+  if (allowedRoles && !auth.role) {
+    return { name: 'auth' }
+  }
+  if (allowedRoles && auth.role && !allowedRoles.includes(auth.role)) {
+    return { name: 'lobby' }
+  }
+  if (to.name === 'auth' && auth.role) {
+    return { name: 'lobby' }
+  }
+  return true
 })
 
 router.afterEach((to) => {

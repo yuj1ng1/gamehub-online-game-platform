@@ -1,0 +1,168 @@
+package com.juwan.platform.foundation.room;
+
+import com.juwan.platform.foundation.auth.ActorPrincipal;
+import com.juwan.platform.foundation.session.SessionEntry;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+
+/** 房间实例状态，读取或修改可变字段均须持有 room.lock。 */
+public final class RoomContext {
+
+    final ReentrantLock lock = new ReentrantLock();
+    final AtomicLong seq = new AtomicLong();
+    final String roomCode;
+    final UUID roomInstanceId = UUID.randomUUID();
+    final GameCode gameCode;
+    final int minPlayers;
+    final int playerLimit;
+    private final byte[] passwordDigest;
+    final Map<String, Member> seats = new LinkedHashMap<>();
+    final Map<String, Member> spectators = new LinkedHashMap<>();
+
+    RoomState state = RoomState.WAITING;
+    String roomName;
+    String hostActorId;
+    boolean allowSpectate;
+    int maxPlayers;
+    Map<String, Object> ruleConfig;
+    long phaseEpoch;
+    long lastActionTs;
+    MatchStartContext match;
+    Object gameState;
+
+    RoomContext(
+            String roomCode,
+            GameCatalog.Game game,
+            RoomRules.Settings settings,
+            String privatePassword,
+            long now
+    ) {
+        this.roomCode = roomCode;
+        gameCode = game.gameCode();
+        minPlayers = game.minPlayers();
+        playerLimit = game.maxPlayers();
+        passwordDigest = privatePassword == null ? null : digestPassword(privatePassword);
+        applySettings(settings);
+        lastActionTs = now;
+    }
+
+    public ReentrantLock lock() {
+        return lock;
+    }
+
+    public UUID roomInstanceId() {
+        return roomInstanceId;
+    }
+
+    public GameCode gameCode() {
+        return gameCode;
+    }
+
+    public String roomCode() {
+        return roomCode;
+    }
+
+    public String matchNo() {
+        return match == null ? null : match.matchNo();
+    }
+
+    public long phaseEpoch() {
+        return phaseEpoch;
+    }
+
+    public Map<String, Object> ruleConfig() {
+        return ruleConfig;
+    }
+
+    public Object gameState() {
+        return gameState;
+    }
+
+    public MatchStartContext match() {
+        return match;
+    }
+
+    public void advancePhase() {
+        requireLock();
+        phaseEpoch++;
+    }
+
+    /** 场上淘汰者保留座位，但之后广播和聊天不得再视为存活玩家。 */
+    public void markEliminated(String actorId) {
+        requireLock();
+        Member member = seats.get(actorId);
+        if (member != null) {
+            member.eliminated = true;
+        }
+    }
+
+    void applySettings(RoomRules.Settings settings) {
+        roomName = settings.roomName();
+        allowSpectate = settings.allowSpectate();
+        maxPlayers = settings.maxPlayers();
+        ruleConfig = settings.ruleConfig();
+    }
+
+    boolean isPrivate() {
+        return passwordDigest != null;
+    }
+
+    boolean matchesPassword(String password) {
+        return MessageDigest.isEqual(passwordDigest, digestPassword(password));
+    }
+
+    private byte[] digestPassword(String password) {
+        try {
+            return MessageDigest.getInstance("SHA-256")
+                    .digest((roomInstanceId + ":" + password).getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("运行时缺少 SHA-256", exception);
+        }
+    }
+
+    void requireLock() {
+        if (!lock.isHeldByCurrentThread()) {
+            throw new IllegalStateException("房间操作必须持有实例锁");
+        }
+    }
+
+    static final class Member {
+
+        final SessionEntry session;
+        int seatNo;
+        boolean ready;
+        boolean eliminated;
+        Grace grace;
+
+        Member(SessionEntry session, int seatNo) {
+            this.session = session;
+            this.seatNo = seatNo;
+        }
+
+        ActorPrincipal principal() {
+            return session.principal();
+        }
+
+        boolean online() {
+            return grace == null;
+        }
+
+        ViewerIdentity viewer() {
+            return new ViewerIdentity(
+                    principal().actorId(),
+                    seatNo == -1 ? ViewerIdentity.Role.SPECTATOR : ViewerIdentity.Role.SEATED_PLAYER,
+                    seatNo
+            );
+        }
+    }
+
+    record Grace(String tokenId, long deadlineTs) {
+    }
+}

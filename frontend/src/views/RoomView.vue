@@ -1,64 +1,672 @@
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { ArrowLeft, Copy, Gamepad2, LoaderCircle, LogOut, Wifi, WifiOff } from '@lucide/vue'
+import { NButton, NModal, NSkeleton, useMessage } from 'naive-ui'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import { ApiError, errorMessage } from '../api/http'
+import { getCurrentRoom, listGames } from '../api/room'
+import type { GameSummary, RoomRules } from '../api/room'
+import PlayerAvatar from '../components/identity/PlayerAvatar.vue'
+import MobileBottomDrawer from '../components/layout/MobileBottomDrawer.vue'
+import ResponsiveRoomLayout from '../components/layout/ResponsiveRoomLayout.vue'
+import ChatPanel from '../components/room/ChatPanel.vue'
+import RoomRulesFields from '../components/room/RoomRulesFields.vue'
+import SeatList from '../components/room/SeatList.vue'
+import { useBreakpoint } from '../composables/useBreakpoint'
+import { useServerCountdown } from '../composables/useServerCountdown'
+import { useAuthStore } from '../stores/auth'
+import { useRoomStore } from '../stores/room'
+import { useWsStore } from '../stores/ws'
+import { gameVisuals, roomStateLabels } from '../theme/gameVisuals'
+import type { WsInputs } from '../ws/protocol'
 
 const route = useRoute()
+const router = useRouter()
+const toast = useMessage()
+const auth = useAuthStore()
+const room = useRoomStore()
+const ws = useWsStore()
+const mobile = useBreakpoint()
+const code = computed(() => String(route.params.roomCode ?? ''))
+const snapshot = computed(() => room.snapshot)
+const game = computed(() => snapshot.value ? gameVisuals[snapshot.value.gameCode] : null)
+const actorId = computed(() => auth.session?.actorId ?? '')
+const mySeat = computed(() => snapshot.value?.seats.find((seat) => seat.actorId === actorId.value))
+const { serverNow, remainingMs } = useServerCountdown(() => snapshot.value?.phaseDeadlineTs)
+const countdown = computed(() => Math.ceil(remainingMs.value / 1000))
+
+const loadError = ref('')
+const editOpen = ref(false)
+const editingGame = shallowRef<GameSummary | null>(null)
+const editConfig = ref<RoomRules | null>(null)
+const leaveOpen = ref(false)
+const pending = ref<string | null>(null)
+let pendingTimeout: number | undefined
+let syncRequest: string | null = null
+let syncVersion = 0
+
+const interacting = computed(() => Boolean(snapshot.value && auth.token && ws.status === 'ONLINE' && !room.syncing))
+const disabled = computed(() => !interacting.value || pending.value !== null)
+const reconnecting = computed(() => ws.status === 'RECONNECTING')
+const showMask = computed(() => {
+  if (!reconnecting.value || ws.interruptedAt === null) {
+    return false
+  }
+  return serverNow.value - ws.clockOffsetMs - ws.interruptedAt >= 5000
+})
+const closedMessage = computed(() => {
+  if (room.exit?.reason === 'IDLE_TIMEOUT') {
+    return '房间闲置 15 分钟，已自动关闭。'
+  }
+  if (room.exit?.reason === 'EMPTY_SEATS') {
+    return '房间没有在座玩家，已自动关闭。'
+  }
+  return room.exit?.reason ?? '房间已关闭。'
+})
+
+watch(mobile, (small) => room.showChat(!small), { immediate: true })
+watch([code, () => ws.status], ([roomCode, status]) => {
+  if (room.roomCode !== roomCode) {
+    room.reset(roomCode)
+    loadError.value = ''
+  }
+  if (status === 'ONLINE') {
+    void synchronize()
+  } else {
+    syncVersion += 1
+    syncRequest = null
+    room.syncing = true
+    clearPending()
+  }
+}, { immediate: true })
+
+watch(() => room.exit, (exit) => {
+  if (exit && !exit.closed && auth.token) {
+    void router.replace({ name: 'lobby' })
+  }
+})
+
+const unsubscribe = ws.subscribe((frame) => {
+  if (frame.reqId && frame.reqId === syncRequest) {
+    syncRequest = null
+    if (frame.type === 'ERROR_ACK') {
+      if (frame.code === 4001) {
+        void returnToLobby(true)
+      } else {
+        loadError.value = frame.msg
+      }
+    }
+  }
+  if (!pending.value || frame.reqId !== pending.value) {
+    return
+  }
+
+  clearPending()
+  if (frame.type === 'ERROR_ACK') {
+    toast.warning(frame.msg)
+  } else if (frame.type === 'ROOM_UPDATED') {
+    editOpen.value = false
+  }
+})
+
+onUnmounted(() => {
+  unsubscribe()
+  syncVersion += 1
+  clearPending()
+  room.showChat(false)
+  room.reset()
+})
+
+async function synchronize() {
+  if (!auth.token || room.exit) {
+    return
+  }
+  const version = ++syncVersion
+  const expected = code.value
+  loadError.value = ''
+  try {
+    const current = await getCurrentRoom()
+    if (version !== syncVersion || !auth.token || room.exit) {
+      return
+    }
+
+    if (current?.roomCode !== expected) {
+      toast.info('当前会话未加入该房间')
+      await returnToLobby(true)
+      return
+    }
+    syncRequest = ws.send('ROOM_SYNC', { roomCode: expected })
+  } catch (error) {
+    if (version === syncVersion && auth.token && !(error instanceof ApiError && error.code === 2001)) {
+      loadError.value = errorMessage(error)
+    }
+  }
+}
+
+function clearPending() {
+  pending.value = null
+  window.clearTimeout(pendingTimeout)
+}
+
+function sendAction<K extends keyof WsInputs>(type: K, data: WsInputs[K]) {
+  if (disabled.value) {
+    return
+  }
+
+  pending.value = ws.send(type, data)
+  if (pending.value) {
+    pendingTimeout = window.setTimeout(() => {
+      clearPending()
+      if (auth.token) {
+        toast.warning('等待房间确认超时')
+        void synchronize()
+      }
+    }, 6000)
+  }
+}
+
+async function openRules() {
+  const current = snapshot.value
+  if (!current || disabled.value) {
+    return
+  }
+  try {
+    const listing = await listGames()
+    if (!snapshot.value || snapshot.value.roomInstanceId !== current.roomInstanceId || !interacting.value) {
+      return
+    }
+
+    editingGame.value = listing.find((entry) => entry.gameCode === current.gameCode) ?? null
+    if (!editingGame.value) {
+      toast.warning('未找到当前游戏目录')
+      return
+    }
+
+    editConfig.value = {
+      roomName: current.roomName,
+      allowSpectate: current.allowSpectate,
+      maxPlayers: current.maxPlayers,
+      ruleConfig: { ...current.ruleConfig },
+    }
+    editOpen.value = true
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
+}
+
+function saveRules() {
+  if (editConfig.value) {
+    sendAction('ROOM_UPDATE_RULES', editConfig.value)
+  }
+}
+
+async function copyRoomCode() {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(code.value)
+    } else {
+      const field = document.createElement('textarea')
+      field.value = code.value
+      field.style.position = 'fixed'
+      field.style.opacity = '0'
+      document.body.append(field)
+      field.select()
+      const copied = document.execCommand('copy')
+      field.remove()
+      if (!copied) {
+        throw new Error('复制失败')
+      }
+    }
+    toast.success('房间码 ' + code.value + ' 已复制')
+  } catch {
+    toast.info('房间码 ' + code.value)
+  }
+}
+
+function requestLeave() {
+  if (snapshot.value?.state === 'PLAYING' && mySeat.value) {
+    leaveOpen.value = true
+    return
+  }
+  confirmLeave()
+}
+
+function confirmLeave() {
+  leaveOpen.value = false
+  sendAction('ROOM_LEAVE', {})
+}
+
+function returnToLobby(prefill = false) {
+  return router.replace(prefill
+    ? { name: 'lobby', query: { roomCode: code.value } }
+    : { name: 'lobby' })
+}
 </script>
 
 <template>
-  <main class="page">
-    <header class="page-heading room-heading">
-      <RouterLink class="back-link" to="/">
-        <ArrowLeft :size="18" aria-hidden="true" />
-        <span>返回大厅</span>
-      </RouterLink>
-      <h1>联机房间 <span class="tabular-numbers">{{ route.params.roomCode }}</span></h1>
-    </header>
-
-    <div class="room-layout">
-      <section class="panel stage" aria-labelledby="stage-heading">
-        <h2 id="stage-heading">游戏舞台</h2>
-        <p>对局引擎接入后将在此显示当前游戏。</p>
-      </section>
-      <aside class="panel" aria-labelledby="seats-heading">
-        <h2 id="seats-heading">座位与聊天</h2>
-        <p>房间服务接入后将在此显示玩家和消息。</p>
-      </aside>
+  <header class="room-header" :class="{ 'mobile-header': mobile }">
+    <div class="room-header-content">
+      <button
+        type="button"
+        class="icon-button back"
+        :aria-label="mySeat ? '离开房间' : '退出观战'"
+        :disabled="Boolean(snapshot) && disabled"
+        @click="snapshot ? requestLeave() : returnToLobby()"
+      >
+        <ArrowLeft v-if="mobile" :size="21" aria-hidden="true" />
+        <Gamepad2 v-else :size="22" aria-hidden="true" />
+        <span v-if="!mobile">聚玩</span>
+      </button>
+      <button
+        type="button"
+        class="room-code-chip tabular-numbers"
+        aria-label="复制房间码"
+        @click="copyRoomCode"
+      >
+        #{{ code }} <Copy :size="14" aria-hidden="true" />
+      </button>
+      <span
+        v-if="snapshot?.phaseDeadlineTs"
+        class="countdown tabular-numbers"
+        :class="{ urgent: countdown <= 10 }"
+      >
+        {{ countdown }}s
+      </span>
+      <span v-else-if="snapshot" class="state-pill" :data-state="snapshot.state">
+        {{ roomStateLabels[snapshot.state] }}
+      </span>
+      <div v-if="mobile && snapshot" class="mini-seats" aria-label="在座玩家">
+        <span
+          v-for="seat in snapshot.seats"
+          :key="seat.actorId"
+          class="mini-seat"
+          :title="seat.nickname + (seat.connectionStatus === 'ONLINE' ? ' 在线' : ' 重连中')"
+        >
+          <PlayerAvatar :code="seat.avatarCode" :size="25" />
+          <WifiOff
+            v-if="seat.connectionStatus === 'OFFLINE_GRACE'"
+            :size="12"
+            class="mini-offline"
+            aria-label="重连中"
+          />
+        </span>
+      </div>
+      <div v-else class="desktop-actions">
+        <span v-if="interacting" class="network online"><Wifi :size="16" aria-hidden="true" /> 实时连接</span>
+        <span v-else class="network"><WifiOff :size="16" aria-hidden="true" /> 等待同步</span>
+        <NButton quaternary :disabled="disabled" @click="requestLeave">
+          {{ mySeat ? '离开房间' : '退出观战' }}
+          <template #icon><LogOut :size="16" aria-hidden="true" /></template>
+        </NButton>
+      </div>
     </div>
-  </main>
+  </header>
+
+  <p v-if="reconnecting" class="connection-banner" role="status">
+    <WifiOff :size="17" aria-hidden="true" />
+    连接已断开，正在尝试第 {{ ws.attempt }} 次重连…
+  </p>
+  <div v-else-if="snapshot && loadError" class="connection-banner" role="alert">
+    {{ loadError }}
+    <NButton secondary @click="synchronize">重新同步</NButton>
+  </div>
+
+  <ResponsiveRoomLayout :mobile="mobile">
+    <template #stage>
+      <section
+        class="panel game-stage"
+        :data-game-code="snapshot?.gameCode"
+        :style="game ? { '--game-accent': game.color, '--game-surface': game.surface } : undefined"
+        aria-label="游戏舞台"
+      >
+        <div v-if="snapshot && game" class="stage-heading">
+          <div class="stage-title">
+            <p>{{ game.name }}</p>
+            <h1>{{ snapshot.roomName }}</h1>
+          </div>
+        </div>
+        <div v-if="snapshot && game" class="stage-content">
+          <div class="stage-icon"><component :is="game.icon" :size="44" aria-hidden="true" /></div>
+          <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
+          <p v-if="snapshot.state === 'WAITING'">在座玩家准备后，房主可发起开局。</p>
+          <p v-else-if="snapshot.state === 'READY'">等待房主发起开局。</p>
+        </div>
+        <div v-else-if="loadError" class="stage-content" role="alert">
+          <p>{{ loadError }}</p>
+          <NButton secondary @click="synchronize">重新同步</NButton>
+        </div>
+        <div v-else class="stage-content" role="status">
+          <LoaderCircle :size="28" aria-hidden="true" />
+          <p>正在同步房间</p>
+        </div>
+        <div v-if="showMask" class="stage-mask" role="status">正在恢复房间连接</div>
+      </section>
+    </template>
+
+    <template #sidebar>
+      <section v-if="snapshot" class="panel sidebar-panel">
+        <SeatList
+          :snapshot="snapshot"
+          :actor-id="actorId"
+          :disabled="disabled"
+          @ready="sendAction('ROOM_READY_SET', { ready: $event })"
+          @start="sendAction('ROOM_START_GAME', {})"
+          @edit="openRules"
+          @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
+        />
+      </section>
+      <NSkeleton v-else height="224px" />
+      <section v-if="snapshot" class="panel sidebar-panel">
+        <ChatPanel />
+      </section>
+    </template>
+
+    <template #drawer>
+      <MobileBottomDrawer
+        v-if="snapshot"
+        :unread="room.unread"
+        :latest="room.messages.at(-1)"
+        @chat-visible="room.showChat($event)"
+      >
+        <template #seats>
+          <SeatList
+            :snapshot="snapshot"
+            :actor-id="actorId"
+            :disabled="disabled"
+            @ready="sendAction('ROOM_READY_SET', { ready: $event })"
+            @start="sendAction('ROOM_START_GAME', {})"
+            @edit="openRules"
+            @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
+          />
+        </template>
+        <template #chat="{ focusChanged }">
+          <ChatPanel mobile @focus-change="focusChanged" />
+        </template>
+      </MobileBottomDrawer>
+    </template>
+  </ResponsiveRoomLayout>
+
+  <NModal
+    v-model:show="editOpen"
+    preset="card"
+    class="dialog-card"
+    title="修改房间规则"
+  >
+    <form v-if="editingGame && editConfig" class="form-stack" @submit.prevent="saveRules">
+      <RoomRulesFields
+        v-model="editConfig"
+        :game="editingGame"
+        :occupied="snapshot?.seats.length"
+        id-prefix="edit"
+      />
+      <p class="rule-reminder" role="status">修改规则后，所有非房主玩家需重新准备。</p>
+      <div class="dialog-actions">
+        <NButton @click="editOpen = false">取消</NButton>
+        <NButton type="primary" attr-type="submit" :disabled="disabled">保存规则</NButton>
+      </div>
+    </form>
+  </NModal>
+
+  <NModal
+    v-model:show="leaveOpen"
+    preset="card"
+    class="dialog-card"
+    title="离开房间"
+  >
+    <p>对局进行中离开将按本玩法判离，确定退出？</p>
+    <div class="dialog-actions">
+      <NButton @click="leaveOpen = false">继续对局</NButton>
+      <NButton type="error" :disabled="disabled" @click="confirmLeave">确认离开</NButton>
+    </div>
+  </NModal>
+
+  <NModal
+    :show="Boolean(room.exit?.closed && auth.token)"
+    preset="card"
+    class="dialog-card"
+    title="房间已关闭"
+    :closable="false"
+    :mask-closable="false"
+    :close-on-esc="false"
+  >
+    <p>{{ closedMessage }}</p>
+    <div class="dialog-actions">
+      <NButton type="primary" @click="returnToLobby()">返回大厅</NButton>
+    </div>
+  </NModal>
 </template>
 
 <style scoped>
-.room-heading {
-  display: grid;
-  justify-items: start;
+.room-header {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.back-link {
+.room-header-content {
+  display: flex;
+  width: min(100%, var(--page-width));
+  min-height: 56px;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline: auto;
+  padding: 0 var(--space-6);
+}
+
+.mobile-header .room-header-content {
+  min-height: 44px;
+  gap: var(--space-2);
+  padding-inline: 8px;
+}
+
+.icon-button,
+.room-code-chip {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
-  color: var(--color-primary);
-  text-decoration: none;
+  padding-inline: 10px;
+  color: var(--color-primary-active);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-h1 {
-  overflow-wrap: anywhere;
+.icon-button:disabled {
+  cursor: wait;
+  opacity: .55;
 }
 
-.room-layout {
+.mobile-header .icon-button {
+  width: 44px;
+  flex: none;
+  padding: 0;
+}
+
+.room-code-chip {
+  background: var(--color-primary-soft);
+  letter-spacing: .045em;
+}
+
+.mobile-header .room-code-chip {
+  width: auto;
+  padding-inline: 6px;
+  background: transparent;
+}
+
+.desktop-actions,
+.network,
+.connection-banner,
+.mini-seats {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mini-seat {
+  position: relative;
+  display: inline-flex;
+}
+
+.mini-offline {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  color: #854d0e;
+  background: var(--status-warning-soft);
+  border-radius: 50%;
+}
+
+.desktop-actions,
+.mini-seats {
+  margin-left: auto;
+}
+
+.network {
+  color: #854d0e;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.network.online {
+  color: #166534;
+}
+
+.connection-banner {
+  justify-content: center;
+  padding: 7px var(--space-4);
+  color: #854d0e;
+  background: var(--status-warning-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-seats {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.state-pill {
+  flex: none;
+  padding: 3px 8px;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border-radius: 9999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.state-pill[data-state='READY'] {
+  color: var(--color-primary-active);
+  background: var(--color-primary-soft);
+}
+
+.state-pill[data-state='PLAYING'] {
+  color: #166534;
+  background: var(--status-success-soft);
+}
+
+.countdown {
+  font-size: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.countdown.urgent {
+  color: var(--status-danger);
+}
+
+.game-stage {
+  position: relative;
   display: grid;
+  min-height: 456px;
+  grid-template-rows: auto 1fr;
   gap: var(--space-4);
+  overflow: hidden;
 }
 
-.stage {
-  min-height: 240px;
+.stage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-@media (min-width: 768px) {
-  .room-layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+.stage-title {
+  min-width: 0;
+}
+
+.stage-title p {
+  color: var(--game-accent);
+}
+
+.stage-title h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-content {
+  display: grid;
+  min-height: 236px;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  color: var(--text-secondary);
+  background: var(--game-surface, var(--bg-muted));
+  border-radius: var(--radius-card);
+  text-align: center;
+}
+
+.stage-content h2 {
+  color: var(--text-primary);
+}
+
+.stage-icon {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  margin-bottom: var(--space-2);
+  color: var(--game-accent);
+  background: var(--bg-surface);
+  border-radius: var(--radius-modal);
+}
+
+.stage-mask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(246 247 251 / 82%);
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.sidebar-panel {
+  padding: var(--space-4);
+}
+
+.rule-reminder {
+  padding: var(--space-2) var(--space-3);
+  color: #854d0e;
+  background: var(--status-warning-soft);
+  border-radius: var(--radius-control);
+}
+
+@media (max-width: 767.98px) {
+  .game-stage {
+    min-height: clamp(320px, 62svh, 480px);
+  }
+
+  .mobile-header .countdown {
+    font-size: 16px;
   }
 }
 </style>

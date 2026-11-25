@@ -31,5 +31,9 @@ management:
 
 app:
   token-secret: "${APP_TOKEN_SECRET:}"
+  allowed-origins: "${APP_ALLOWED_ORIGIN:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}"
+  trusted-proxy-addresses: "${APP_TRUSTED_PROXY_ADDRESSES:}"
+  admin-init-username: "${APP_ADMIN_INIT_USERNAME:}"
+  admin-init-password: "${APP_ADMIN_INIT_PASSWORD:}"
   testing:
     fixture-enabled: ${APP_TESTING_FIXTURE_ENABLED:false}

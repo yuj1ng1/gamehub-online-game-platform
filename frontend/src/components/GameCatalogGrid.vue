@@ -1,59 +1,44 @@
 <script setup lang="ts">
-import {
-  Flag,
-  Grid3X3,
-  MessagesSquare,
-  Paintbrush,
-} from '@lucide/vue'
+import type { GameCode, GameSummary } from '../api/room'
+import { gameVisuals } from '../theme/gameVisuals'
 
-const games = [
-  {
-    code: 'GOMOKU',
-    name: '五子棋',
-    players: '2 人',
-    description: '15 × 15 棋盘，先连成五子获胜。',
-    icon: Grid3X3,
-    color: 'var(--game-gomoku)',
-  },
-  {
-    code: 'DRAW_GUESS',
-    name: '你画我猜',
-    players: '2–6 人',
-    description: '轮流画出提示，其他玩家猜词得分。',
-    icon: Paintbrush,
-    color: 'var(--game-draw-guess)',
-  },
-  {
-    code: 'UNDERCOVER',
-    name: '谁是卧底',
-    players: '3–6 人',
-    description: '根据每轮描述和投票找出卧底。',
-    icon: MessagesSquare,
-    color: 'var(--game-undercover)',
-  },
-  {
-    code: 'MINESWEEPER',
-    name: '同图扫雷',
-    players: '2–4 人',
-    description: '在同一张雷图上比拼完赛用时。',
-    icon: Flag,
-    color: 'var(--game-minesweeper)',
-  },
-]
+defineProps<{
+  games: GameSummary[]
+  selected: GameCode | null
+}>()
+
+defineEmits<{ select: [code: GameCode] }>()
 </script>
 
 <template>
-  <ul class="game-grid">
-    <li
-      v-for="game in games"
-      :key="game.code"
-      class="game-card"
-      :style="{ '--game-accent': game.color }"
-    >
-      <component :is="game.icon" :size="23" class="game-icon" aria-hidden="true" />
-      <h2>{{ game.name }}</h2>
-      <small class="tabular-numbers">{{ game.players }}</small>
-      <p>{{ game.description }}</p>
+  <ul class="game-grid" aria-label="按游戏筛选房间">
+    <li v-for="game in games" :key="game.gameCode">
+      <button
+        type="button"
+        class="game-card"
+        :class="{ 'is-maintenance': game.status === 'MAINTENANCE' }"
+        :aria-pressed="selected === game.gameCode"
+        :title="game.status === 'MAINTENANCE' ? game.maintenanceMsg : game.announcement"
+        :style="{
+          '--game-accent': gameVisuals[game.gameCode].color,
+          '--game-surface': gameVisuals[game.gameCode].surface,
+        }"
+        @click="$emit('select', game.gameCode)"
+      >
+        <span class="game-heading">
+          <span class="game-icon" aria-hidden="true">
+            <component :is="gameVisuals[game.gameCode].icon" :size="23" />
+          </span>
+          <span v-if="game.status === 'MAINTENANCE'" class="maintenance">维护中</span>
+        </span>
+        <span class="game-title">{{ gameVisuals[game.gameCode].name }}</span>
+        <small class="tabular-numbers">
+          {{ game.minPlayers === game.maxPlayers ? game.minPlayers : game.minPlayers + '–' + game.maxPlayers }} 人
+        </small>
+        <span class="game-description">
+          {{ game.status === 'MAINTENANCE' ? game.maintenanceMsg : game.announcement }}
+        </span>
+      </button>
     </li>
   </ul>
 </template>
@@ -70,36 +55,89 @@ const games = [
 
 .game-card {
   display: grid;
+  width: 100%;
+  height: 100%;
   align-content: start;
   gap: var(--space-1);
   padding: var(--space-4);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-top: 3px solid var(--game-accent);
   border-radius: var(--radius-card);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--motion-duration) var(--motion-ease);
+}
+
+.game-card:hover {
+  transform: translateY(-2px);
+}
+
+.game-card[aria-pressed='true'] {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.game-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .game-icon {
-  margin-bottom: var(--space-2);
+  display: grid;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  margin-bottom: var(--space-1);
   color: var(--game-accent);
+  background: var(--game-surface);
+  border-radius: var(--radius-control);
+}
+
+.is-maintenance .game-icon {
+  filter: saturate(.5);
+}
+
+.game-title {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.maintenance {
+  padding: 2px 6px;
+  color: #854d0e;
+  background: var(--status-warning-soft);
+  border-radius: 9999px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .game-card small,
-.game-card p {
+.game-description {
   color: var(--text-secondary);
-}
-
-.game-card small {
   font-size: 12px;
 }
 
-.game-card p {
-  margin-top: var(--space-1);
+.game-description {
+  display: -webkit-box;
+  min-height: 38px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 @media (min-width: 768px) {
   .game-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 400px) {
+  .game-card {
+    padding: var(--space-3);
   }
 }
 </style>

@@ -1,6 +1,47 @@
 <script setup lang="ts">
-import { Gamepad2 } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { Gamepad2, LogOut, Menu } from '@lucide/vue'
+import { NButton, NDropdown, useMessage } from 'naive-ui'
+import { computed, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+
+import { logout } from '../../api/auth'
+import { errorMessage } from '../../api/http'
+import { useAuthStore } from '../../stores/auth'
+import PlayerAvatar from '../identity/PlayerAvatar.vue'
+
+const auth = useAuthStore()
+const router = useRouter()
+const message = useMessage()
+const submitting = ref(false)
+
+const links = computed(() => {
+  const options = [
+    { key: '/', label: '游戏大厅' },
+    { key: '/leaderboards', label: '排行榜' },
+  ]
+  if (auth.role === 'USER' || auth.role === 'ADMIN') {
+    options.push({ key: '/profile', label: '个人中心' })
+  }
+  if (auth.role === 'ADMIN') {
+    options.push({ key: '/admin', label: '管理后台' })
+  }
+  return options
+})
+
+const roleLabels = { GUEST: '游客', USER: '正式玩家', ADMIN: '管理员' }
+
+async function signOut() {
+  submitting.value = true
+  try {
+    await logout()
+    auth.setSession(null)
+    await router.replace({ name: 'auth' })
+  } catch (error) {
+    message.error(errorMessage(error))
+  } finally {
+    submitting.value = false
+  }
+}
 </script>
 
 <template>
@@ -12,10 +53,37 @@ import { RouterLink } from 'vue-router'
       </RouterLink>
 
       <nav aria-label="平台导航">
-        <RouterLink to="/">游戏大厅</RouterLink>
-        <RouterLink to="/leaderboards">排行榜</RouterLink>
-        <RouterLink to="/auth">身份入口</RouterLink>
+        <RouterLink v-for="link in links" :key="link.key" :to="link.key">
+          {{ link.label }}
+        </RouterLink>
       </nav>
+
+      <div v-if="auth.session" class="account">
+        <PlayerAvatar :code="auth.session.avatarCode" :size="30" />
+        <span class="identity">
+          <strong>{{ auth.session.nickname }}</strong>
+          <small>{{ roleLabels[auth.session.role] }}</small>
+        </span>
+        <NButton
+          quaternary
+          class="header-button"
+          :loading="submitting"
+          aria-label="退出登录"
+          @click="signOut"
+        >
+          <LogOut :size="18" aria-hidden="true" />
+        </NButton>
+        <NDropdown
+          class="mobile-menu"
+          trigger="click"
+          :options="links"
+          @select="router.push($event)"
+        >
+          <NButton quaternary class="header-button mobile-menu" aria-label="平台导航">
+            <Menu :size="20" aria-hidden="true" />
+          </NButton>
+        </NDropdown>
+      </div>
     </div>
   </header>
 </template>
@@ -49,13 +117,37 @@ nav a {
 .brand {
   gap: var(--space-2);
   color: var(--color-primary);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
 }
 
-nav {
+nav,
+.account {
   display: flex;
   align-items: center;
+}
+
+.account {
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.identity {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.identity strong {
+  overflow: hidden;
+  max-width: 112px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity small {
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 nav a {
@@ -69,14 +161,28 @@ nav a.router-link-exact-active {
   font-weight: 600;
 }
 
+.header-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.mobile-menu {
+  display: none;
+}
+
 @media (max-width: 767.98px) {
   .header-content {
     min-height: 44px;
     padding-inline: var(--space-4);
   }
 
-  nav a {
-    padding-inline: var(--space-2);
+  nav {
+    display: none;
+  }
+
+  .mobile-menu {
+    display: inline-flex;
   }
 }
 </style>
