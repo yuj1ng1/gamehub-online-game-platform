@@ -19,7 +19,7 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import java.io.IOException;
 import java.util.Map;
 
-/** 在升级前校验精确 Origin 与登录代次，拒绝日志从不记录请求 URL。 */
+/** 在升级前校验 Origin、登录代次及封禁状态并预留名额，拒绝日志不记录请求 URL。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor

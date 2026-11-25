@@ -347,11 +347,15 @@ function roomAction(row: RoomSummary) {
             <span class="state-badge" :data-state="row.state">{{ roomStateLabels[row.state] }}</span>
           </div>
           <h3 :title="row.roomName">{{ row.roomName }}</h3>
-          <p class="room-detail"><span class="tabular-numbers">#{{ row.roomCode }}</span> · {{ row.hostNickname ?? '房主待定' }}</p>
+          <p class="room-detail">
+            <span class="tabular-numbers">#{{ row.roomCode }}</span> · {{ row.hostNickname ?? '房主待定' }}
+          </p>
           <div class="room-footer">
             <div class="occupancy">
               <progress :value="row.seatedCount" :max="row.maxPlayers" aria-label="在座人数" />
-              <small class="tabular-numbers">{{ row.seatedCount }}/{{ row.maxPlayers }} 人 · 观战 {{ row.spectatorCount }}/6</small>
+              <small class="tabular-numbers">
+                {{ row.seatedCount }}/{{ row.maxPlayers }} 人 · 观战 {{ row.spectatorCount }}/6
+              </small>
             </div>
             <NButton
               :type="roomAction(row) === 'join' ? 'primary' : 'default'"

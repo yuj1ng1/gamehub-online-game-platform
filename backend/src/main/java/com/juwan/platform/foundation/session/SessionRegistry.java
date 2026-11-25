@@ -4,6 +4,7 @@ import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.common.util.TokenSigner.TokenClaims;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
+import com.juwan.platform.foundation.session.SessionEntry.ConnectionStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -11,9 +12,10 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** 原子分配最多 200 个名额，现有身份换绑与重连沿用同一个 Entry。 */
+/** 保存当前凭证代次，原子分配最多 200 个联机名额。 */
 @Component
 @RequiredArgsConstructor
 public class SessionRegistry {
@@ -21,8 +23,10 @@ public class SessionRegistry {
     private static final int CAPACITY = 200;
 
     private final Clock clock;
+    // 已登记条目先持身份锁再改名额。admission 内不等待身份锁或房间锁。
     private final Object admission = new Object();
     private final ConcurrentHashMap<String, SessionEntry> entries = new ConcurrentHashMap<>();
+    private int occupiedSlots;
 
     SessionEntry admit(ActorPrincipal principal, boolean unique) {
         synchronized (admission) {
@@ -30,17 +34,15 @@ public class SessionRegistry {
             if (existing != null) {
                 return unique ? null : existing;
             }
-            if (entries.size() >= CAPACITY) {
-                throw new BizException(ErrorCode.SESSION_CAPACITY_FULL);
-            }
-
+            takeSlot();
             SessionEntry created = new SessionEntry(principal, clock.millis());
             entries.put(principal.actorId(), created);
             return created;
         }
     }
 
-    public ActorPrincipal authorize(TokenClaims claims) {
+    /** 在身份锁中核对签名载荷与当前登录代次，再执行鉴权后的操作。 */
+    public <T> T withActive(TokenClaims claims, Function<SessionEntry, T> action) {
         return withActive(
                 claims.aid(),
                 claims.tid(),
@@ -49,7 +51,7 @@ public class SessionRegistry {
                     if (!Objects.equals(principal.userId(), claims.uid()) || principal.role() != claims.role()) {
                         throw new BizException(ErrorCode.UNAUTHORIZED);
                     }
-                    return principal;
+                    return action.apply(entry);
                 }
         );
     }
@@ -61,6 +63,37 @@ public class SessionRegistry {
                 principal.tokenId(),
                 action
         );
+    }
+
+    /** HTTP 入房同样需要联机名额，校验失败时归还本次预留。 */
+    public <T> T withRoomAdmission(ActorPrincipal principal, Function<SessionEntry, T> action) {
+        return withActive(principal, entry -> {
+            boolean reserved = reserveSlot(entry);
+            try {
+                return action.apply(entry);
+            } finally {
+                if (reserved && entry.room() == null) {
+                    releaseSlot(entry);
+                }
+            }
+        });
+    }
+
+    /** 在身份锁中操作仍登记的条目，允许无连接或无联机名额。 */
+    public void ifCurrent(String actorId, Consumer<SessionEntry> action) {
+        SessionEntry entry = entries.get(actorId);
+        if (entry == null) {
+            return;
+        }
+
+        entry.lock.lock();
+        try {
+            if (isRegistered(entry)) {
+                action.accept(entry);
+            }
+        } finally {
+            entry.lock.unlock();
+        }
     }
 
     private <T> T withActive(
@@ -91,14 +124,38 @@ public class SessionRegistry {
         return entries.get(entry.principal().actorId()) == entry;
     }
 
-    SessionEntry find(String actorId) {
-        return entries.get(actorId);
+    /** 持身份锁调用。已有名额的首连、换接和宽限期重连直接复用。 */
+    public boolean reserveSlot(SessionEntry entry) {
+        if (entry.status != ConnectionStatus.DORMANT) {
+            return false;
+        }
+        synchronized (admission) {
+            takeSlot();
+            entry.reserve(clock.millis());
+            return true;
+        }
     }
 
-    void release(SessionEntry entry) {
+    void releaseSlot(SessionEntry entry) {
         synchronized (admission) {
-            entries.remove(entry.principal().actorId(), entry);
+            entry.status = ConnectionStatus.DORMANT;
+            occupiedSlots--;
         }
+    }
+
+    void remove(SessionEntry entry) {
+        synchronized (admission) {
+            if (entries.remove(entry.principal().actorId(), entry) && entry.status != ConnectionStatus.DORMANT) {
+                occupiedSlots--;
+            }
+        }
+    }
+
+    private void takeSlot() {
+        if (occupiedSlots >= CAPACITY) {
+            throw new BizException(ErrorCode.SESSION_CAPACITY_FULL);
+        }
+        occupiedSlots++;
     }
 
     List<SessionEntry> entries() {
@@ -106,6 +163,8 @@ public class SessionRegistry {
     }
 
     public int size() {
-        return entries.size();
+        synchronized (admission) {
+            return occupiedSlots;
+        }
     }
 }

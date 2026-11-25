@@ -153,6 +153,7 @@ public class PlatformWebSocketHandler extends TextWebSocketHandler {
             case SESSION_KICKED -> connection.close(WsOutboundRouter.SESSION_KICKED);
             case ACCOUNT_BANNED -> connection.close(WsOutboundRouter.ACCOUNT_BANNED);
             case UNAUTHORIZED -> connection.close(CloseStatus.POLICY_VIOLATION);
+            case SESSION_CAPACITY_FULL -> connection.close(CloseStatus.SERVICE_OVERLOAD);
             default -> {
                 // 业务错误只返回回执，连接仍可继续处理其余指令。
             }

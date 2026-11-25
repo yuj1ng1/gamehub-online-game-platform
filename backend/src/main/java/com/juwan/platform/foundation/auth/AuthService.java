@@ -12,6 +12,7 @@ import com.juwan.platform.common.util.TokenSigner.IssuedToken;
 import com.juwan.platform.common.util.TokenSigner.Role;
 import com.juwan.platform.foundation.auth.mapper.SysUserMapper;
 import com.juwan.platform.foundation.room.RoomService;
+import com.juwan.platform.foundation.session.SessionEntry;
 import com.juwan.platform.foundation.session.SessionRegistry;
 import com.juwan.platform.foundation.session.SessionService;
 import jakarta.annotation.PostConstruct;
@@ -142,20 +143,21 @@ public class AuthService {
     }
 
     public ActorPrincipal authenticate(String token) {
-        return sessions.authorize(signer.verify(token));
+        return sessions.withActive(signer.verify(token), this::requireUsableSession);
     }
 
+    /** 在同一身份锁内校验凭证与封禁状态，握手放行前预留联机名额。 */
     public ActorPrincipal authenticateHandshake(String token) {
-        ActorPrincipal principal = authenticate(token);
-        if (principal.userId() != null) {
-            requireUnbanned(requireUser(principal));
-        }
-        return principal;
+        return sessions.withActive(signer.verify(token), entry -> {
+            ActorPrincipal principal = requireUsableSession(entry);
+            sessions.reserveSlot(entry);
+            return principal;
+        });
     }
 
     public Profile profile(ActorPrincipal principal) {
         requireAccount(principal);
-        return sessions.withActive(principal, entry -> toProfile(requireUnbanned(requireUser(entry.principal()))));
+        return sessions.withActive(principal, entry -> toProfile(requireUsableUser(entry)));
     }
 
     public Profile updateProfile(ActorPrincipal principal, ProfileInput update) {
@@ -163,7 +165,7 @@ public class AuthService {
         String nickname = update.nickname() == null ? null : fields.nickname(update.nickname());
         String avatar = update.avatarCode() == null ? null : fields.avatar(update.avatarCode());
         return sessions.withActive(principal, entry -> {
-            SysUser user = requireUser(entry.principal());
+            SysUser user = requireUsableUser(entry);
             if (nickname != null || avatar != null) {
                 users.update(Wrappers.<SysUser>lambdaUpdate()
                         .eq(SysUser::getId, user.getId())
@@ -194,7 +196,7 @@ public class AuthService {
         requireAccount(principal);
         fields.requirePassword(input.newPassword(), "newPassword");
         sessions.withActive(principal, entry -> {
-            SysUser user = requireUser(entry.principal());
+            SysUser user = requireUsableUser(entry);
             if (!fields.isPassword(input.oldPassword(), 6)
                     || !encoder.matches(input.oldPassword(), user.getPasswordHash())) {
                 throw AccountFields.fieldError("oldPassword", "原密码不正确");
@@ -211,16 +213,43 @@ public class AuthService {
         });
     }
 
+    private ActorPrincipal requireUsableSession(SessionEntry entry) {
+        ActorPrincipal principal = entry.principal();
+        if (principal.userId() != null) {
+            requireUsableUser(entry);
+        }
+        return principal;
+    }
+
+    private SysUser requireUsableUser(SessionEntry entry) {
+        SysUser user = requireUser(entry.principal());
+        Ban ban = revokeIfBanned(entry, user);
+        if (ban == null) {
+            return user;
+        }
+        if (isBanActive(ban.banUntil())) {
+            throw banned(ban);
+        }
+        throw new BizException(ErrorCode.UNAUTHORIZED);
+    }
+
+    private Ban revokeIfBanned(SessionEntry entry, SysUser user) {
+        if (user.getStatus() != SysUser.Status.BANNED) {
+            return null;
+        }
+        Ban ban = new Ban(user.getBanReason(), user.getBanUntil());
+        lifecycle.revokeBanned(entry, ban);
+        return ban;
+    }
+
     private SysUser requireUnbanned(SysUser account) {
         SysUser current = account;
         while (current.getStatus() == SysUser.Status.BANNED) {
+            // 锁内重读封禁状态，避免登录查询的旧结果撤销解封后刚签发的凭证。
+            sessions.ifCurrent("U_" + current.getId(), entry -> revokeIfBanned(entry, requireUser(entry.principal())));
             LocalDateTime until = current.getBanUntil();
-            if (until == null || until.isAfter(ClockUtil.toBusinessTime(clock.instant()))) {
-                throw new BizException(
-                        ErrorCode.ACCOUNT_BANNED,
-                        null,
-                        new Ban(current.getBanReason(), until)
-                );
+            if (isBanActive(until)) {
+                throw banned(new Ban(current.getBanReason(), until));
             }
 
             // 条件更新避免迟到的登录请求覆盖新的封禁截止时间。
@@ -233,6 +262,8 @@ public class AuthService {
                     .set(SysUser::getBanReason, null));
             if (changed > 0) {
                 current.setStatus(SysUser.Status.NORMAL);
+                current.setBanUntil(null);
+                current.setBanReason(null);
                 break;
             }
             current = users.selectById(current.getId());
@@ -241,6 +272,18 @@ public class AuthService {
             }
         }
         return current;
+    }
+
+    private boolean isBanActive(LocalDateTime until) {
+        return until == null || until.isAfter(ClockUtil.toBusinessTime(clock.instant()));
+    }
+
+    private BizException banned(Ban ban) {
+        return new BizException(
+                ErrorCode.ACCOUNT_BANNED,
+                null,
+                ban
+        );
     }
 
     private void requireAccount(ActorPrincipal principal) {

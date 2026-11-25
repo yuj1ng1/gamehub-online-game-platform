@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * 一个已占用的会话名额。连接和凭证变更由身份锁串行化。
+ * 当前登录代次及连接状态。连接、凭证和名额变更由身份锁串行化。
  * 房间可在自身锁内用 CAS 释放成员归属，避免反向获取身份锁。
  */
 public final class SessionEntry {
@@ -17,12 +17,17 @@ public final class SessionEntry {
     private final AtomicReference<RoomContext> room = new AtomicReference<>();
     private volatile ActorPrincipal principal;
     private volatile Connection connection;
-    ConnectionStatus status = ConnectionStatus.RESERVED;
+    ConnectionStatus status;
     long lastActiveTs;
     long releaseAfterTs;
 
     SessionEntry(ActorPrincipal principal, long now) {
         this.principal = principal;
+        reserve(now);
+    }
+
+    void reserve(long now) {
+        status = ConnectionStatus.RESERVED;
         lastActiveTs = now;
         releaseAfterTs = now + SessionService.FIRST_CONNECTION_MS;
     }
@@ -64,6 +69,7 @@ public final class SessionEntry {
     enum ConnectionStatus {
         RESERVED,
         ONLINE,
-        OFFLINE_GRACE
+        OFFLINE_GRACE,
+        DORMANT
     }
 }

@@ -6,6 +6,7 @@ import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.common.filter.RateLimiterRegistry;
 import com.juwan.platform.common.filter.SensitiveWordDfaFilter;
+import com.juwan.platform.common.util.ClockUtil;
 import com.juwan.platform.common.util.TokenSigner.Role;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
 import com.juwan.platform.foundation.room.mapper.MatchSequenceMapper;
@@ -235,6 +236,48 @@ class StageTwoFoundationTest {
             }
             assertThat(codes).containsExactlyInAnyOrder(1, 4003, 4003, 4003, 4003, 4003, 4003, 4003);
         }
+    }
+
+    @Test
+    void 禁言玩家创建卧底房返回2005且不占房间名额() {
+        ActorPrincipal player = mutedPlayer();
+        lifecycle.openAccount(player);
+
+        denied(ErrorCode.USER_MUTED, () -> create(
+                player,
+                GameCode.UNDERCOVER,
+                false,
+                5
+        ));
+        assertThat(rooms.list(null, null)).isEmpty();
+    }
+
+    @Test
+    void 禁言玩家申请卧底席返回2005并可转观战() {
+        ActorPrincipal host = guest(1);
+        lifecycle.openGuest(host);
+        String roomCode = create(
+                host,
+                GameCode.UNDERCOVER,
+                false,
+                5
+        ).roomCode();
+        ActorPrincipal player = mutedPlayer();
+        lifecycle.openAccount(player);
+
+        assertThatExceptionOfType(BizException.class)
+                .isThrownBy(() -> join(
+                        player,
+                        roomCode,
+                        null
+                ))
+                .satisfies(error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(ErrorCode.USER_MUTED);
+                    assertThat(error.getData()).isEqualTo(Map.of("canSpectate", true));
+                });
+        assertThat(get(player, rooms::current)).isNull();
+        assertThat(watch(player, roomCode).seatNo()).isEqualTo(-1);
+        assertThat(get(player, rooms::current).seatRole()).isEqualTo("SPECTATING");
     }
 
     @Test
@@ -485,9 +528,19 @@ class StageTwoFoundationTest {
         assertThat(hostSocket.last("GAME_SNAPSHOT").path("data").path("seatNo").asInt()).isEqualTo(0);
         assertThat(watcher.last("GAME_SNAPSHOT").path("data").path("seatNo").asInt()).isEqualTo(-1);
 
+        for (int i = 3; i < 200; i++) {
+            lifecycle.openGuest(guest(i));
+        }
         playerSocket.drop();
         assertThat(hostSocket.last("ROOM_PLAYER_OFFLINE").path("data").path("graceDeadlineTs").asLong())
                 .isEqualTo(clock.millis() + 45_000);
+        clock.advance(16_000);
+        ReflectionTestUtils.invokeMethod(lifecycle, "sweep");
+        assertThat(sessions.size()).isEqualTo(200);
+        TestSocket reconnected = connect(player, "ws_playing_reconnect");
+        assertThat(reconnected.last("GAME_SNAPSHOT").path("data").path("seatNo").asInt()).isEqualTo(1);
+
+        reconnected.drop();
         hostSocket.frame("GAME_CMD", json.createObjectNode().put("cmd", "ADVANCE"));
         clock.advance(45_000);
         connect(player, "ws_after_deadline");
@@ -602,6 +655,19 @@ class StageTwoFoundationTest {
                 "账号玩家",
                 "avatar_02",
                 null
+        );
+    }
+
+    private ActorPrincipal mutedPlayer() {
+        return new ActorPrincipal(
+                "U_7",
+                7L,
+                Role.USER,
+                "tk_muted",
+                clock.millis() + 86_400_000,
+                "禁言玩家",
+                "avatar_01",
+                ClockUtil.toBusinessTime(clock.instant()).plusMinutes(5)
         );
     }
 

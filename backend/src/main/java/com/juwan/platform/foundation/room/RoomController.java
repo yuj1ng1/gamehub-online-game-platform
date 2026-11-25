@@ -46,7 +46,7 @@ public class RoomController {
             @RequestBody JsonNode input,
             HttpServletRequest request
     ) {
-        return ApiResponse.ok(sessions.withActive(
+        return ApiResponse.ok(sessions.withRoomAdmission(
                 TokenAuthInterceptor.principal(request),
                 entry -> rooms.create(entry, input)
         ));
@@ -58,7 +58,7 @@ public class RoomController {
             @RequestBody(required = false) PasswordInput input,
             HttpServletRequest request
     ) {
-        return ApiResponse.ok(sessions.withActive(
+        return ApiResponse.ok(sessions.withRoomAdmission(
                 TokenAuthInterceptor.principal(request),
                 entry -> rooms.join(
                         entry,
@@ -76,7 +76,7 @@ public class RoomController {
             @RequestBody(required = false) PasswordInput input,
             HttpServletRequest request
     ) {
-        return ApiResponse.ok(sessions.withActive(
+        return ApiResponse.ok(sessions.withRoomAdmission(
                 TokenAuthInterceptor.principal(request),
                 entry -> rooms.join(
                         entry,

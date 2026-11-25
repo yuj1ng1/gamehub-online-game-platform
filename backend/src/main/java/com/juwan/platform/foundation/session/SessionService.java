@@ -3,6 +3,7 @@ package com.juwan.platform.foundation.session;
 import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
+import com.juwan.platform.foundation.auth.AuthService.Ban;
 import com.juwan.platform.foundation.room.ForfeitReason;
 import com.juwan.platform.foundation.room.RoomService;
 import com.juwan.platform.foundation.session.SessionEntry.ConnectionStatus;
@@ -45,6 +46,7 @@ public class SessionService {
                 if (!sessions.isRegistered(entry)) {
                     continue;
                 }
+                sessions.reserveSlot(entry);
                 if (!entry.activeTokenId().equals(principal.tokenId())) {
                     // 换接保留身份锁内最新的公开资料，避免登录查询覆盖并发的资料修改。
                     ActorPrincipal active = entry.principal();
@@ -60,6 +62,7 @@ public class SessionService {
 
     public void connect(ActorPrincipal offered, Connection socket) {
         sessions.withActive(offered, entry -> {
+            sessions.reserveSlot(entry);
             Connection previous = entry.connection();
             long now = clock.millis();
             entry.setConnection(socket);
@@ -95,24 +98,16 @@ public class SessionService {
     }
 
     public void closed(ActorPrincipal offered, Connection socket) {
-        SessionEntry entry = sessions.find(offered.actorId());
-        if (entry == null) {
-            return;
-        }
-
-        entry.lock.lock();
-        try {
+        sessions.ifCurrent(offered.actorId(), entry -> {
             // 换接先写新凭证并解绑旧 socket。凭证、连接 ID 和在线状态都吻合才进入宽限。
-            if (sessions.isRegistered(entry) && isCurrentConnection(
+            if (isCurrentConnection(
                     entry,
                     offered.tokenId(),
                     socket
             )) {
                 markOffline(entry, clock.millis());
             }
-        } finally {
-            entry.lock.unlock();
-        }
+        });
     }
 
     public void logout(ActorPrincipal principal) {
@@ -124,6 +119,26 @@ public class SessionService {
             );
             return null;
         });
+    }
+
+    /** 在身份锁中撤销已确认被封禁的当前凭证，并按封禁原因移出原房间。 */
+    public void revokeBanned(SessionEntry entry, Ban ban) {
+        Connection socket = entry.connection();
+        if (socket != null) {
+            outbound.send(socket, WsEnvelope.event(
+                    "SYS_ACCOUNT_BANNED",
+                    null,
+                    null,
+                    null,
+                    clock.millis(),
+                    ban
+            ));
+        }
+        revoke(
+                entry,
+                ForfeitReason.ACCOUNT_BANNED,
+                WsOutboundRouter.ACCOUNT_BANNED
+        );
     }
 
     @Scheduled(fixedDelay = 5_000)
@@ -178,8 +193,11 @@ public class SessionService {
             return;
         }
 
-        if (entry.status != ConnectionStatus.ONLINE && entry.room() == null && now >= entry.releaseAfterTs) {
-            sessions.release(entry);
+        if ((entry.status == ConnectionStatus.RESERVED || entry.status == ConnectionStatus.OFFLINE_GRACE)
+                && entry.room() == null
+                && now >= entry.releaseAfterTs) {
+            // 联机名额可以回收，当前 tid 仍保留到撤销或过期，供 HTTP 和下一次握手核对。
+            sessions.releaseSlot(entry);
         }
     }
 
@@ -224,7 +242,7 @@ public class SessionService {
             rooms.remove(entry, reason);
         } finally {
             entry.setConnection(null);
-            sessions.release(entry);
+            sessions.remove(entry);
             if (previous != null) {
                 previous.close(closing);
             }
