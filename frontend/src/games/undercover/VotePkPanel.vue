@@ -16,7 +16,9 @@ defineEmits<{ vote: [target: string | null] }>()
 const voting = computed(() => props.stage.phase === 'VOTING' || props.stage.phase === 'PK_VOTING')
 const eligible = computed(() => props.stage.eligibleVoterActorIds.includes(props.actorId))
 const voted = computed(() => props.stage.players.some((player) => player.actorId === props.actorId && player.voted))
-const selectedPlayer = computed(() => props.stage.players.find((player) => player.actorId === selected.value && player.alive))
+const selectedPlayer = computed(() =>
+  props.stage.players.find((player) => player.actorId === selected.value && player.alive),
+)
 const allInPk = computed(() => props.stage.phase === 'PK_VOTING'
   && props.stage.eligibleVoterActorIds.every((actorId) => props.stage.pkCandidateActorIds.includes(actorId)))
 

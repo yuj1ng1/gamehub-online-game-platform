@@ -337,7 +337,8 @@ async function copyRoomCode() {
 }
 
 function requestLeave() {
-  if (snapshot.value?.state === 'PLAYING' && mySeat.value) {
+  // 投票出局者仍保留座号，离房时无需按局中判离确认。
+  if (snapshot.value?.state === 'PLAYING' && mySeat.value && !mySeat.value.eliminated) {
     leaveOpen.value = true
     return
   }

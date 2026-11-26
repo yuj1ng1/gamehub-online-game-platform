@@ -2,6 +2,7 @@ package com.juwan.platform.game.minesweeper;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
@@ -30,7 +31,8 @@ import com.juwan.platform.game.minesweeper.MinesweeperSnapshot.PersonalBoard;
 import com.juwan.platform.game.minesweeper.MinesweeperState.CellState;
 import com.juwan.platform.game.minesweeper.MinesweeperState.Racer;
 import com.juwan.platform.game.minesweeper.MinesweeperState.Status;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
@@ -49,7 +51,6 @@ import static com.juwan.platform.game.minesweeper.MinesweeperState.PROGRESS_INTE
 
 /** 在同一只读雷图上裁定各自盘面、竞速时限和成绩，所有回调均持有房间锁。 */
 @Component
-@RequiredArgsConstructor
 public final class MinesweeperEngine implements GameEngine {
 
     private static final String END = "MINESWEEPER_RACE_TIMEOUT";
@@ -67,7 +68,17 @@ public final class MinesweeperEngine implements GameEngine {
             .thenComparingInt(racer -> racer.mineHits);
 
     private final ObjectMapper json;
+    private final boolean fixtureEnabled;
     private final SecureRandom random = new SecureRandom();
+
+    @Autowired
+    public MinesweeperEngine(
+            ObjectMapper json,
+            @Value("${app.testing.fixture-enabled:false}") boolean fixtureEnabled
+    ) {
+        this.json = json;
+        this.fixtureEnabled = fixtureEnabled;
+    }
 
     @Override
     public GameCode gameCode() {
@@ -76,13 +87,13 @@ public final class MinesweeperEngine implements GameEngine {
 
     @Override
     public void verifyStart(RoomContext room) {
-        Options.read(room.testFixture(), difficulty(room));
+        options(room, difficulty(room));
     }
 
     @Override
     public GameInitResult initMatch(RoomContext room, MatchStartContext startCtx) {
         Difficulty difficulty = difficulty(room);
-        Options options = Options.read(room.testFixture(), difficulty);
+        Options options = options(room, difficulty);
         Board board = BoardGenerator.generate(
                 difficulty,
                 options,
@@ -690,6 +701,12 @@ public final class MinesweeperEngine implements GameEngine {
                 type,
                 NullNode.getInstance()
         );
+    }
+
+    private Options options(RoomContext room, Difficulty difficulty) {
+        // 即使房间已有夹具，部署开关关闭时也只能使用服务端随机生成的雷图。
+        JsonNode fixture = fixtureEnabled ? room.testFixture() : MissingNode.getInstance();
+        return Options.read(fixture, difficulty);
     }
 
     private Difficulty difficulty(RoomContext room) {

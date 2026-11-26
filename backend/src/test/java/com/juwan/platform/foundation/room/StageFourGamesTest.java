@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.ArrayList;
@@ -40,6 +41,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -71,7 +75,14 @@ class StageFourGamesTest {
             new RateLimiterRegistry(clock),
             filter,
             (ApplicationEventPublisher) event -> settled.add((MatchSettledEvent) event),
-            List.of(new UndercoverEngine(() -> stock, filter), new MinesweeperEngine(json))
+            List.of(
+                    new UndercoverEngine(
+                            () -> stock,
+                            filter,
+                            true
+                    ),
+                    new MinesweeperEngine(json, true)
+            )
     );
     private final SessionRegistry sessions = new SessionRegistry(clock);
     private final SessionService lifecycle = new SessionService(
@@ -176,6 +187,48 @@ class StageFourGamesTest {
         assertThat(stage(game.viewer()).path("currentSpeakerSeat").asInt()).isOne();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"PK_SPEAKING", "PK_VOTING"})
+    void 两人PK中候选人判离后开启下一轮并按新截止时间推进(String pkPhase) {
+        Game game = undercover(4, false);
+        Client viewer = game.viewer();
+        Client departing = game.player(1);
+        game.start();
+        timers.advanceBy(10_000);
+        completeSpeeches(game);
+        vote(game.player(0), null);
+        vote(departing, game.player(2));
+        vote(game.player(2), departing);
+        vote(game.player(3), null);
+        if ("PK_VOTING".equals(pkPhase)) {
+            completeSpeeches(game);
+        }
+        assertThat(phase(viewer)).isEqualTo(pkPhase);
+        assertThat(stage(viewer).path("pkCandidateActorIds")).hasSize(2);
+        long oldDeadline = deadline(viewer);
+        long oldEpoch = stage(viewer).path("phaseEpoch").asLong();
+
+        departing.send("ROOM_LEAVE", departing.empty());
+        JsonNode elimination = viewer.event("UNDERCOVER_PLAYER_ELIMINATED");
+        assertThat(elimination.path("actorId").asText()).isEqualTo(departing.id());
+        assertThat(elimination.path("forfeit").asBoolean()).isTrue();
+        assertThat(phase(viewer)).isEqualTo("SPEAKING");
+        assertThat(stage(viewer).path("roundNo").asInt()).isEqualTo(2);
+        assertThat(stage(viewer).path("pkCandidateActorIds")).isEmpty();
+        assertThat(stage(viewer).path("phaseEpoch").asLong()).isGreaterThan(oldEpoch);
+
+        long newDeadline = clock.now + 45_000;
+        timers.advanceBy(oldDeadline - clock.now);
+        assertThat(stage(viewer).path("currentSpeakerSeat").asInt()).isEqualTo(2);
+        assertThat(deadline(viewer)).isEqualTo(newDeadline);
+        timers.advanceBy(newDeadline - clock.now);
+        assertThat(stage(viewer).at("/players/2/speech").asText()).isEqualTo("（超时未发言）");
+        assertThat(stage(viewer).path("currentSpeakerSeat").asInt()).isEqualTo(3);
+        timers.advanceBy(90_000);
+        assertThat(phase(viewer)).isEqualTo("VOTING");
+        assertThat(deadline(viewer)).isEqualTo(clock.now + 20_000);
+    }
+
     @Test
     void 全员PK可互投且连续三个平安轮只结算一次无效局() {
         Game game = undercover(3, false);
@@ -201,11 +254,16 @@ class StageFourGamesTest {
 
         JsonNode result = game.viewer().latest("MATCH_SETTLED");
         assertThat(result.path("endType").asText()).isEqualTo("INVALID");
+        assertThat(result.path("isValidMatch").asBoolean()).isFalse();
         assertThat(result.path("civilianWord").asText()).isEqualTo("雪松");
         assertThat(result.path("undercoverWord").asText()).isEqualTo("银杏");
+        assertThat(result.path("standings")).hasSize(game.players().size());
+        assertThat(values(result.path("standings")).map(player -> player.path("outcome").asText()).toList())
+                .containsOnly("DNF");
         assertThat(settled).isEmpty();
         timers.advanceBy(180_000);
         assertThat(game.viewer().count("MATCH_SETTLED")).isEqualTo(1);
+        assertThat(settled).isEmpty();
     }
 
     @ParameterizedTest
@@ -248,19 +306,52 @@ class StageFourGamesTest {
         });
     }
 
-    @Test
-    void 平民胜保留被误投队友且排除判离的平民() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 被误投平民离房或宽限超期只淘汰一次且仍随阵营获胜(boolean graceTimeout) {
         Game game = undercover(6, true);
+        Client eliminated = game.player(2);
+        Client forfeit = game.player(3);
+        Client viewer = game.viewer();
         game.start();
         timers.advanceBy(10_000);
         voteOut(game, 2);
-        game.player(3).send("ROOM_LEAVE", json.createObjectNode());
+        assertThat(viewer.event("UNDERCOVER_PLAYER_ELIMINATED").path("actorId").asText())
+                .isEqualTo(eliminated.id());
+
+        if (graceTimeout) {
+            eliminated.drop();
+            assertThat(viewer.latest("ROOM_PLAYER_OFFLINE").path("graceDeadlineTs").asLong())
+                    .isEqualTo(clock.now + 45_000);
+            timers.advanceBy(45_000);
+        } else {
+            eliminated.send("ROOM_LEAVE", eliminated.empty());
+        }
+        JsonNode roomUpdate = viewer.latest("ROOM_STATE_CHANGED");
+        assertThat(roomUpdate.path("state").asText()).isEqualTo("PLAYING");
+        assertThat(roomUpdate.path("reason").asText()).isEqualTo("MEMBER_LEFT");
+        assertThat(values(roomUpdate.path("seats")).map(seat -> seat.path("actorId").asText()).toList())
+                .doesNotContain(eliminated.id());
+        Stream.concat(game.players().stream(), Stream.of(viewer)).forEach(member ->
+                assertThat(member.countEvent("UNDERCOVER_PLAYER_ELIMINATED")).as("接收者 %s", member.id()).isOne());
+
+        forfeit.send("ROOM_LEAVE", forfeit.empty());
         voteOut(game, 0);
         voteOut(game, 1);
 
-        JsonNode outcomes = game.viewer().latest("MATCH_SETTLED").path("outcomeByActor");
-        assertThat(outcomes.path(game.player(2).id()).asText()).isEqualTo("WIN");
-        assertThat(outcomes.path(game.player(3).id()).asText()).isEqualTo("LOSE");
+        JsonNode result = viewer.latest("MATCH_SETTLED");
+        assertThat(values(result.path("winningFactions")).map(JsonNode::asText).toList()).containsExactly("CIVILIAN");
+        assertThat(result.path("outcomeByActor").path(eliminated.id()).asText()).isEqualTo("WIN");
+        assertThat(result.path("outcomeByActor").path(forfeit.id()).asText()).isEqualTo("LOSE");
+        assertThat(settled).singleElement().satisfies(event -> {
+            assertThat(event.result().results()).filteredOn(player -> player.seatNo() == 2)
+                    .singleElement().satisfies(player -> {
+                        assertThat(player.outcome()).isEqualTo(MatchSettledEvent.Outcome.WIN);
+                        assertThat(player.forfeit()).isFalse();
+                    });
+            assertThat(event.result().results()).filteredOn(player -> player.seatNo() == 3)
+                    .singleElement().satisfies(player -> assertThat(player.forfeit()).isTrue());
+        });
     }
 
     @Test
@@ -356,6 +447,20 @@ class StageFourGamesTest {
                 context.lock.unlock();
             }
         }
+    }
+
+    @Test
+    void 卧底引擎关闭夹具时跳过房间的固定座位配置() {
+        assertEngineSkipsFixture(undercover(4, false), new UndercoverEngine(
+                () -> stock,
+                filter,
+                false
+        ));
+    }
+
+    @Test
+    void 扫雷引擎关闭夹具时跳过房间的固定雷图配置() {
+        assertEngineSkipsFixture(mines(2), new MinesweeperEngine(json, false));
     }
 
     @Test
@@ -466,6 +571,72 @@ class StageFourGamesTest {
         assertThat(chord.at("/progress/revealedSafeCount").asInt()).isEqualTo(71);
         assertThat(chord.at("/progress/mineHits").asInt()).isOne();
         assertThat(chord.at("/progress/status").asText()).isEqualTo("FINISHED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 4})
+    void 快捷开格因错旗触雷时冻结三秒或在第五雷立即锁盘(int previousHits) {
+        Game game = mines(2);
+        Client player = game.player(0);
+        game.start();
+        reveal(
+                player,
+                4,
+                1
+        );
+        for (int x : List.of(0, 1, 2, 6).subList(0, previousHits)) {
+            reveal(
+                    player,
+                    x,
+                    0
+            );
+            timers.advanceBy(3_000);
+        }
+        for (int x : List.of(3, 4)) {
+            click(
+                    player,
+                    "TOGGLE_FLAG",
+                    x,
+                    0
+            );
+        }
+        // 用一个安全格凑足数字格的三面旗，右上方的雷仍未标记。
+        Runnable toggleWrongFlag = () -> click(
+                player,
+                "TOGGLE_FLAG",
+                3,
+                2
+        );
+        toggleWrongFlag.run();
+        click(
+                player,
+                "CHORD",
+                4,
+                1
+        );
+
+        JsonNode hit = player.event("MINESWEEPER_CELLS_CHANGED");
+        assertThat(hit.path("protectionTriggered").asBoolean()).isFalse();
+        assertThat(values(hit.path("changedCells"))
+                .filter(cell -> cell.path("x").asInt() == 5 && cell.path("y").asInt() == 0)
+                .map(cell -> cell.path("state").asText())
+                .toList()).containsExactly("EXPLODED_LOCKED");
+        assertThat(hit.at("/progress/mineHits").asInt()).isEqualTo(previousHits + 1);
+        if (previousHits == 4) {
+            assertThat(hit.at("/progress/status").asText()).isEqualTo("DNF");
+            reject(toggleWrongFlag, ErrorCode.GAME_ACTION_DENIED);
+            timers.advanceBy(3_000);
+            reject(toggleWrongFlag, ErrorCode.GAME_ACTION_DENIED);
+            return;
+        }
+
+        assertThat(hit.at("/progress/status").asText()).isEqualTo("FROZEN");
+        assertThat(hit.at("/progress/freezeUntilTs").asLong()).isEqualTo(clock.now + 3_000);
+        timers.advanceBy(2_999);
+        reject(toggleWrongFlag, ErrorCode.GAME_ACTION_DENIED);
+        timers.advanceBy(1);
+        toggleWrongFlag.run();
+        assertThat(player.event("MINESWEEPER_CELLS_CHANGED").at("/progress/status").asText()).isEqualTo("RACING");
     }
 
     @Test
@@ -657,6 +828,22 @@ class StageFourGamesTest {
         );
     }
 
+    private void assertEngineSkipsFixture(Game game, GameEngine engine) {
+        // 先用开启夹具的房间完成开局，再以关闭夹具的引擎检查同一份真实配置。
+        game.start();
+        RoomContext context = pool.require(game.roomCode());
+        context.lock.lock();
+        try {
+            assertThat(context.testFixture().isObject()).isTrue();
+            RoomContext guardedRoom = spy(context);
+            engine.verifyStart(guardedRoom);
+            assertThat(engine.initMatch(guardedRoom, context.match()).gameState()).isNotNull();
+            verify(guardedRoom, never()).testFixture();
+        } finally {
+            context.lock.unlock();
+        }
+    }
+
     private Game game(
             GameCode code,
             int seated,
@@ -731,7 +918,8 @@ class StageFourGamesTest {
     }
 
     private void vote(Client client, Client target) {
-        client.command("SUBMIT_VOTE", json.createObjectNode().put("targetActorId", target == null ? null : target.id()));
+        ObjectNode ballot = json.createObjectNode().put("targetActorId", target == null ? null : target.id());
+        client.command("SUBMIT_VOTE", ballot);
     }
 
     private void reveal(

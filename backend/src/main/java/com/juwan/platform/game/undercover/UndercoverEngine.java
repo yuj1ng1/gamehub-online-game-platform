@@ -2,6 +2,7 @@ package com.juwan.platform.game.undercover;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
@@ -29,7 +30,8 @@ import com.juwan.platform.game.undercover.UndercoverSnapshot.Stage;
 import com.juwan.platform.game.undercover.UndercoverSnapshot.VoteReveal;
 import com.juwan.platform.game.undercover.UndercoverState.Phase;
 import com.juwan.platform.game.undercover.UndercoverState.Player;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
@@ -45,7 +47,6 @@ import static com.juwan.platform.foundation.room.EngineDispatchResult.OutboundPa
 
 /** 谁是卧底的发词、发言、投票与 PK 状态机，全程由房间锁串行。 */
 @Component
-@RequiredArgsConstructor
 public final class UndercoverEngine implements GameEngine {
 
     private static final String PHASE_TIMER = "undercover-phase";
@@ -55,7 +56,19 @@ public final class UndercoverEngine implements GameEngine {
 
     private final WordSnapshotProvider words;
     private final SensitiveWordDfaFilter sensitiveWords;
+    private final boolean fixtureEnabled;
     private final SecureRandom random = new SecureRandom();
+
+    @Autowired
+    public UndercoverEngine(
+            WordSnapshotProvider words,
+            SensitiveWordDfaFilter sensitiveWords,
+            @Value("${app.testing.fixture-enabled:false}") boolean fixtureEnabled
+    ) {
+        this.words = words;
+        this.sensitiveWords = sensitiveWords;
+        this.fixtureEnabled = fixtureEnabled;
+    }
 
     @Override
     public GameCode gameCode() {
@@ -271,13 +284,13 @@ public final class UndercoverEngine implements GameEngine {
     ) {
         UndercoverState state = state(room);
         Player player = state.players.get(actorId);
-        if (player == null || player.forfeit || state.phase == Phase.FINISHED) {
+        // 投票淘汰已公告过。此后离房或超期只移除席位，保留被误投队友的阵营结算资格。
+        if (player == null || !player.alive || player.forfeit || state.phase == Phase.FINISHED) {
             return EngineDispatchResult.empty();
         }
 
         long previousEpoch = room.phaseEpoch();
         List<OutboundPacket> packets = new ArrayList<>();
-        boolean wasAlive = player.alive;
         player.forfeit = true;
         eliminate(
                 room,
@@ -286,27 +299,25 @@ public final class UndercoverEngine implements GameEngine {
                 packets
         );
 
-        Settlement settlement = null;
-        if (wasAlive) {
-            state.consecutivePeaceRounds = 0;
-            state.roundHadForfeit = true;
-            Set<Faction> winners = UndercoverMatcher.winners(state.players.values());
-            if (!winners.isEmpty()) {
-                settlement = settle(
-                        state,
-                        winners,
-                        EndType.EARLY_END,
-                        reason.name()
-                );
-            } else {
-                settlement = resumeAfterForfeit(
-                        room,
-                        state,
-                        player,
-                        nowMs,
-                        packets
-                );
-            }
+        state.consecutivePeaceRounds = 0;
+        state.roundHadForfeit = true;
+        Set<Faction> winners = UndercoverMatcher.winners(state.players.values());
+        Settlement settlement;
+        if (!winners.isEmpty()) {
+            settlement = settle(
+                    state,
+                    winners,
+                    EndType.EARLY_END,
+                    reason.name()
+            );
+        } else {
+            settlement = resumeAfterForfeit(
+                    room,
+                    state,
+                    player,
+                    nowMs,
+                    packets
+            );
         }
         return dispatch(
                 room,
@@ -629,11 +640,12 @@ public final class UndercoverEngine implements GameEngine {
         List<PlayerResult> results = state.players.values().stream()
                 .map(player -> {
                     boolean win = !player.forfeit && winners.contains(player.faction);
+                    Outcome outcome = win ? Outcome.WIN : Outcome.LOSE;
                     return new PlayerResult(
                             player.seatNo(),
                             player.faction.name(),
                             winners.isEmpty() ? 0 : win ? 1 : 2,
-                            win ? Outcome.WIN : Outcome.LOSE,
+                            endType == EndType.INVALID ? Outcome.DNF : outcome,
                             0,
                             null,
                             null,
@@ -718,8 +730,10 @@ public final class UndercoverEngine implements GameEngine {
     }
 
     private Fixture fixture(RoomContext room) {
+        // 即使房间已有夹具，部署开关关闭时也不得按固定词对或席位发词。
+        JsonNode config = fixtureEnabled ? room.testFixture() : MissingNode.getInstance();
         return Fixture.read(
-                room.testFixture(),
+                config,
                 room.seatNumbers(),
                 undercoverCount(room),
                 blankEnabled(room)

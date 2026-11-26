@@ -92,7 +92,9 @@ function hitY(racer: RacePace, hitMs: number) {
               <rect class="dnf-track" x="0.5" y="0.5" width="287" height="11" rx="3" />
             </template>
           </svg>
-          <small v-if="racer.actualFinishMs !== null">{{ time(racer.actualFinishMs) }} + {{ time(racer.penaltyMs) }}</small>
+          <small v-if="racer.actualFinishMs !== null">
+            {{ time(racer.actualFinishMs) }} + {{ time(racer.penaltyMs) }}
+          </small>
         </li>
       </ul>
     </figure>

@@ -234,11 +234,19 @@ function endReset(event: PointerEvent) {
       </div>
 
       <div class="mine-modes" role="group" aria-label="扫雷操作模式">
-        <NButton :type="mode === 'REVEAL' ? 'primary' : 'default'" :aria-pressed="mode === 'REVEAL'" @click="mode = 'REVEAL'">
+        <NButton
+          :type="mode === 'REVEAL' ? 'primary' : 'default'"
+          :aria-pressed="mode === 'REVEAL'"
+          @click="mode = 'REVEAL'"
+        >
           <template #icon><Crosshair :size="17" aria-hidden="true" /></template>
           翻开模式
         </NButton>
-        <NButton :type="mode === 'TOGGLE_FLAG' ? 'warning' : 'default'" :aria-pressed="mode === 'TOGGLE_FLAG'" @click="mode = 'TOGGLE_FLAG'">
+        <NButton
+          :type="mode === 'TOGGLE_FLAG' ? 'warning' : 'default'"
+          :aria-pressed="mode === 'TOGGLE_FLAG'"
+          @click="mode = 'TOGGLE_FLAG'"
+        >
           <template #icon><Flag :size="17" aria-hidden="true" /></template>
           插旗模式
         </NButton>

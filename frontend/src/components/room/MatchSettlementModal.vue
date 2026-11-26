@@ -120,7 +120,7 @@ function metric(player: MatchStanding) {
             </div>
           </td>
           <td>{{ metric(player) }}</td>
-          <td>{{ outcomeLabels[player.outcome] }}</td>
+          <td>{{ settled.isValidMatch ? outcomeLabels[player.outcome] : '—' }}</td>
         </tr>
       </tbody>
     </table>
