@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 
 import { unpackGameSnapshot } from '../ws/gameProtocol'
 import type { GameSnapshot, MatchSettled } from '../ws/gameProtocol'
-import type { ChatMessage, Downstream, RoomSnapshot } from '../ws/protocol'
+import type { ChatMessage, Downstream, RoomSnapshot, Seat } from '../ws/protocol'
 import { useAuthStore } from './auth'
 import { updateDrawGuess, updateGomoku } from './gameState'
 
@@ -14,6 +14,7 @@ export const useRoomStore = defineStore('room', () => {
   const auth = useAuthStore()
   const roomCode = ref<string | null>(null)
   const snapshot = shallowRef<RoomSnapshot | null>(null)
+  const graceLimitSeconds = shallowRef<Record<string, number>>({})
   const gameSnapshot = shallowRef<GameSnapshot | null>(null)
   const gameSyncVersion = ref(0)
   const settlement = shallowRef<MatchSettled | null>(null)
@@ -22,6 +23,7 @@ export const useRoomStore = defineStore('room', () => {
   const chatVisible = ref(false)
   const syncing = ref(true)
   const exit = shallowRef<{ reason: string; closed: boolean } | null>(null)
+  const graceDeadlines = new Map<string, number>()
   let instanceId: string | null = null
   let lastSeq = -1
 
@@ -36,11 +38,73 @@ export const useRoomStore = defineStore('room', () => {
   const visibleMessages = computed(() => messages.value.filter((message) => message.channel === chatChannel.value))
   watch(chatChannel, () => unread.value = 0, { flush: 'sync' })
 
+  function computeGraceLimit(deadlineTs: number, serverTs: number) {
+    return Math.ceil(Math.max(0, deadlineTs - serverTs) / 1000)
+  }
+
+  function clearGraceLimits() {
+    graceDeadlines.clear()
+    graceLimitSeconds.value = {}
+  }
+
+  /**
+   * 按权威帧时间刷新各席位宽限显示上限。
+   * 同一 graceDeadlineTs 只降不升以防止读数回弹，在线或离席席位自动移除。
+   */
+  function syncGraceLimits(seats: Seat[], serverTs: number) {
+    const current = graceLimitSeconds.value
+    const nextLimits: Record<string, number> = {}
+    const nextDeadlines = new Map<string, number>()
+
+    for (const seat of seats) {
+      if (seat.connectionStatus === 'ONLINE' || seat.graceDeadlineTs == null) {
+        continue
+      }
+      const limit = computeGraceLimit(seat.graceDeadlineTs, serverTs)
+      const previousLimit = graceDeadlines.get(seat.actorId) === seat.graceDeadlineTs
+        ? current[seat.actorId]
+        : undefined
+      nextDeadlines.set(seat.actorId, seat.graceDeadlineTs)
+      nextLimits[seat.actorId] = previousLimit === undefined ? limit : Math.min(previousLimit, limit)
+    }
+
+    graceDeadlines.clear()
+    nextDeadlines.forEach((deadline, actorId) => graceDeadlines.set(actorId, deadline))
+    graceLimitSeconds.value = nextLimits
+  }
+
+  function setSeatGraceLimit(
+    actorId: string,
+    deadlineTs: number,
+    serverTs: number,
+  ) {
+    const limit = computeGraceLimit(deadlineTs, serverTs)
+    const previousLimit = graceDeadlines.get(actorId) === deadlineTs
+      ? graceLimitSeconds.value[actorId]
+      : undefined
+    graceDeadlines.set(actorId, deadlineTs)
+    graceLimitSeconds.value = {
+      ...graceLimitSeconds.value,
+      [actorId]: previousLimit === undefined ? limit : Math.min(previousLimit, limit),
+    }
+  }
+
+  function removeSeatGraceLimit(actorId: string) {
+    if (!graceDeadlines.has(actorId) && !(actorId in graceLimitSeconds.value)) {
+      return
+    }
+    graceDeadlines.delete(actorId)
+    const nextLimits = { ...graceLimitSeconds.value }
+    delete nextLimits[actorId]
+    graceLimitSeconds.value = nextLimits
+  }
+
   function reset(code: string | null = null) {
     roomCode.value = code
     instanceId = null
     lastSeq = -1
     snapshot.value = null
+    clearGraceLimits()
     gameSnapshot.value = null
     settlement.value = null
     messages.value = []
@@ -56,11 +120,13 @@ export const useRoomStore = defineStore('room', () => {
     }
   }
 
-  function setRoom(data: RoomSnapshot) {
+  function setRoom(data: RoomSnapshot, serverTs: number) {
     if (data.matchNo !== snapshot.value?.matchNo) {
       gameSnapshot.value = null
       settlement.value = null
     }
+    // 先刷新席位宽限上限再更新快照，确保同步重算首帧立即读取到权威上限。
+    syncGraceLimits(data.seats, serverTs)
     snapshot.value = data
   }
 
@@ -84,12 +150,13 @@ export const useRoomStore = defineStore('room', () => {
         gameSnapshot.value = null
         settlement.value = null
         unread.value = 0
+        clearGraceLimits()
       }
       if (frame.seq !== null && frame.seq < lastSeq) {
         return
       }
       lastSeq = frame.seq ?? lastSeq
-      setRoom(frame.data)
+      setRoom(frame.data, frame.serverTs)
       // 对局中要等同一次 ROOM_SYNC 的本人视角快照，才允许继续发指令。
       syncing.value = frame.data.matchNo !== null
       return
@@ -115,11 +182,20 @@ export const useRoomStore = defineStore('room', () => {
         if (frame.data.reason === 'LEFT' && !('seats' in frame.data)) {
           exit.value = { reason: 'LEFT', closed: false }
         } else if ('seats' in frame.data) {
-          setRoom(frame.data)
+          setRoom(frame.data, frame.serverTs)
         }
         break
       case 'ROOM_PLAYER_OFFLINE':
       case 'ROOM_PLAYER_RECONNECTED':
+        if (frame.type === 'ROOM_PLAYER_OFFLINE' && frame.data.graceDeadlineTs != null) {
+          setSeatGraceLimit(
+            frame.data.actorId,
+            frame.data.graceDeadlineTs,
+            frame.serverTs,
+          )
+        } else {
+          removeSeatGraceLimit(frame.data.actorId)
+        }
         snapshot.value = {
           ...snapshot.value,
           seats: snapshot.value.seats.map((seat) => seat.actorId === frame.data.actorId
@@ -191,6 +267,7 @@ export const useRoomStore = defineStore('room', () => {
   return {
     roomCode,
     snapshot,
+    graceLimitSeconds,
     gameSnapshot,
     gameSyncVersion,
     settlement,

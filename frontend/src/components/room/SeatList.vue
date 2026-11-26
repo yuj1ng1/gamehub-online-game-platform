@@ -3,22 +3,15 @@ import { CircleUserRound, Crown, LockKeyhole } from '@lucide/vue'
 import { NButton } from 'naive-ui'
 import { computed } from 'vue'
 
-import type { RoomState } from '../../api/room'
 import { useServerCountdown } from '../../composables/useServerCountdown'
 import type { RoomSnapshot } from '../../ws/protocol'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
-
-const GRACE_LIMIT_SECONDS: Partial<Record<RoomState, number>> = {
-  WAITING: 15,
-  READY: 15,
-  PLAYING: 45,
-  SETTLING: 15,
-}
 
 const props = defineProps<{
   snapshot: RoomSnapshot
   actorId: string
   disabled: boolean
+  graceLimits: Record<string, number>
 }>()
 
 defineEmits<{
@@ -42,10 +35,10 @@ const mySeat = computed(() => props.snapshot.seats.find((seat) => seat.actorId =
 const host = computed(() => props.snapshot.hostActorId === props.actorId)
 const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.state))
 
-function graceSeconds(deadline: number | null) {
+function graceSeconds(actorId: string, deadline: number | null) {
   const seconds = Math.max(0, Math.ceil(((deadline ?? serverNow.value) - serverNow.value) / 1000))
-  // 心跳下行延迟会让估算的服务端时钟偏慢，按当前房态宽限上限钳制首帧显示。
-  const limit = GRACE_LIMIT_SECONDS[props.snapshot.state]
+  // 心跳下行延迟会让估算的服务端时钟偏慢，按权威帧记录的席位上限钳制显示。
+  const limit = props.graceLimits[actorId]
   return limit === undefined ? seconds : Math.min(seconds, limit)
 }
 </script>
@@ -74,7 +67,7 @@ function graceSeconds(deadline: number | null) {
             <Crown :size="17" aria-hidden="true" />
           </span>
           <span v-if="seat.connectionStatus === 'OFFLINE_GRACE'" class="tag warning tabular-numbers">
-            重连中 {{ graceSeconds(seat.graceDeadlineTs) }}s
+            重连中 {{ graceSeconds(seat.actorId, seat.graceDeadlineTs) }}s
           </span>
           <span v-else-if="seat.eliminated" class="tag">已出局</span>
           <span v-else-if="seat.actorId === snapshot.hostActorId || !waiting" class="tag success">在线</span>
