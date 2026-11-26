@@ -3,7 +3,6 @@ import { CircleUserRound, Crown, LockKeyhole } from '@lucide/vue'
 import { NButton } from 'naive-ui'
 import { computed } from 'vue'
 
-import { useServerCountdown } from '../../composables/useServerCountdown'
 import type { RoomSnapshot } from '../../ws/protocol'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
 
@@ -11,7 +10,7 @@ const props = defineProps<{
   snapshot: RoomSnapshot
   actorId: string
   disabled: boolean
-  graceLimits: Record<string, number>
+  graceSeconds: (actorId: string) => number
 }>()
 
 defineEmits<{
@@ -21,12 +20,6 @@ defineEmits<{
   returnWaiting: []
 }>()
 
-// 任一席位宽限截止时间变化时同步刷新本地时钟，避免沿用上一轮定时器旧读数。
-const graceDeadlineSignal = computed(() => props.snapshot.seats.reduce(
-  (total, seat) => total + (seat.graceDeadlineTs ?? 0),
-  0,
-))
-const { serverNow } = useServerCountdown(graceDeadlineSignal)
 const seats = computed(() => Array.from(
   { length: props.snapshot.maxPlayers },
   (_, index) => props.snapshot.seats.find((seat) => seat.seatNo === index),
@@ -34,13 +27,6 @@ const seats = computed(() => Array.from(
 const mySeat = computed(() => props.snapshot.seats.find((seat) => seat.actorId === props.actorId))
 const host = computed(() => props.snapshot.hostActorId === props.actorId)
 const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.state))
-
-function graceSeconds(actorId: string, deadline: number | null) {
-  const seconds = Math.max(0, Math.ceil(((deadline ?? serverNow.value) - serverNow.value) / 1000))
-  // 心跳下行延迟会让估算的服务端时钟偏慢，按权威帧记录的席位上限钳制显示。
-  const limit = props.graceLimits[actorId]
-  return limit === undefined ? seconds : Math.min(seconds, limit)
-}
 </script>
 
 <template>
@@ -67,7 +53,7 @@ function graceSeconds(actorId: string, deadline: number | null) {
             <Crown :size="17" aria-hidden="true" />
           </span>
           <span v-if="seat.connectionStatus === 'OFFLINE_GRACE'" class="tag warning tabular-numbers">
-            重连中 {{ graceSeconds(seat.actorId, seat.graceDeadlineTs) }}s
+            重连中 {{ graceSeconds(seat.actorId) }}s
           </span>
           <span v-else-if="seat.eliminated" class="tag">已出局</span>
           <span v-else-if="seat.actorId === snapshot.hostActorId || !waiting" class="tag success">在线</span>

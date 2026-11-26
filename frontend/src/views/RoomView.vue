@@ -15,6 +15,7 @@ import MatchSettlementModal from '../components/room/MatchSettlementModal.vue'
 import RoomRulesFields from '../components/room/RoomRulesFields.vue'
 import SeatList from '../components/room/SeatList.vue'
 import { useBreakpoint } from '../composables/useBreakpoint'
+import { useSeatGraceCountdown } from '../composables/useSeatGraceCountdown'
 import { useServerCountdown } from '../composables/useServerCountdown'
 import DrawGuessStage from '../games/draw-guess/DrawGuessStage.vue'
 import GomokuBoardCanvas from '../games/gomoku/GomokuBoardCanvas.vue'
@@ -45,6 +46,10 @@ const ws = useWsStore()
 const mobile = useBreakpoint()
 const code = computed(() => String(route.params.roomCode ?? ''))
 const snapshot = computed(() => room.snapshot)
+const graceSeconds = useSeatGraceCountdown(
+  () => snapshot.value?.seats,
+  () => room.graceLimitSeconds,
+)
 const gameSnapshot = computed(() => room.gameSnapshot)
 const gomoku = computed(() => gameSnapshot.value?.gameCode === 'GOMOKU' ? gameSnapshot.value : null)
 const drawGuess = computed(() => gameSnapshot.value?.gameCode === 'DRAW_GUESS' ? gameSnapshot.value : null)
@@ -394,15 +399,17 @@ function returnToLobby(prefill = false) {
           v-for="seat in snapshot.seats"
           :key="seat.actorId"
           class="mini-seat"
-          :title="seat.nickname + (seat.connectionStatus === 'ONLINE' ? ' 在线' : ' 重连中')"
+          role="img"
+          :title="seat.nickname"
+          :aria-label="seat.connectionStatus === 'OFFLINE_GRACE'
+            ? `${seat.nickname}，重连剩余 ${graceSeconds(seat.actorId)} 秒`
+            : `${seat.nickname}，在线`"
         >
-          <PlayerAvatar :code="seat.avatarCode" :size="25" />
-          <WifiOff
-            v-if="seat.connectionStatus === 'OFFLINE_GRACE'"
-            :size="12"
-            class="mini-offline"
-            aria-label="重连中"
-          />
+          <PlayerAvatar :code="seat.avatarCode" :size="25" class="mini-avatar" />
+          <template v-if="seat.connectionStatus === 'OFFLINE_GRACE'">
+            <WifiOff :size="12" class="mini-offline" aria-hidden="true" />
+            <span class="mini-grace-seconds tabular-numbers">{{ graceSeconds(seat.actorId) }}s</span>
+          </template>
         </span>
       </div>
       <div v-else class="desktop-actions">
@@ -505,7 +512,7 @@ function returnToLobby(prefill = false) {
           :snapshot="snapshot"
           :actor-id="actorId"
           :disabled="disabled"
-          :grace-limits="room.graceLimitSeconds"
+          :grace-seconds="graceSeconds"
           @ready="sendAction('ROOM_READY_SET', { ready: $event })"
           @start="sendAction('ROOM_START_GAME', {})"
           @edit="openRules"
@@ -531,7 +538,7 @@ function returnToLobby(prefill = false) {
             :snapshot="snapshot"
             :actor-id="actorId"
             :disabled="disabled"
-            :grace-limits="room.graceLimitSeconds"
+            :grace-seconds="graceSeconds"
             @ready="sendAction('ROOM_READY_SET', { ready: $event })"
             @start="sendAction('ROOM_START_GAME', {})"
             @edit="openRules"
@@ -625,7 +632,7 @@ function returnToLobby(prefill = false) {
 
 .mobile-header .room-header-content {
   min-height: 44px;
-  gap: var(--space-2);
+  gap: var(--space-1);
   padding-inline: 8px;
 }
 
@@ -665,7 +672,8 @@ function returnToLobby(prefill = false) {
 
 .mobile-header .room-code-chip {
   width: auto;
-  padding-inline: 6px;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
   background: transparent;
 }
 
@@ -679,17 +687,31 @@ function returnToLobby(prefill = false) {
 }
 
 .mini-seat {
-  position: relative;
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-rows: 25px 12px;
+  flex: none;
+  justify-items: center;
+}
+
+.mini-avatar,
+.mini-offline {
+  grid-area: 1 / 1;
 }
 
 .mini-offline {
-  position: absolute;
-  right: 0;
-  bottom: 0;
+  align-self: end;
+  justify-self: end;
   color: #854d0e;
   background: var(--status-warning-soft);
   border-radius: 50%;
+}
+
+.mini-grace-seconds {
+  color: #854d0e;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 12px;
+  white-space: nowrap;
 }
 
 .desktop-actions,
@@ -717,6 +739,7 @@ function returnToLobby(prefill = false) {
 
 .mini-seats {
   min-width: 0;
+  gap: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
 }

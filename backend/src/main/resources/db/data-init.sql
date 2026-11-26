@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 USE juwan_game;
 
 -- INSERT IGNORE 保留已存在的目录配置、词库内容与启停状态。
