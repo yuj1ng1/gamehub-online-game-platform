@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref, toValue } from 'vue'
+import { computed, onMounted, onUnmounted, ref, toValue, watch } from 'vue'
 import type { MaybeRefOrGetter } from 'vue'
 
 import { useWsStore } from '../stores/ws'
@@ -12,10 +12,18 @@ export function useServerCountdown(deadlineTs?: MaybeRefOrGetter<number | null |
   const localNow = ref(Date.now())
   let timer: number | undefined
 
+  function refreshNow() {
+    localNow.value = Date.now()
+  }
+
+  // 截止时刻可能在两次刷新之间变化，首帧要用当前时间计算剩余时长。
+  watch(
+    () => toValue(deadlineTs),
+    refreshNow,
+    { flush: 'sync' },
+  )
   onMounted(() => {
-    timer = window.setInterval(() => {
-      localNow.value = Date.now()
-    }, 250)
+    timer = window.setInterval(refreshNow, 250)
   })
   onUnmounted(() => window.clearInterval(timer))
 

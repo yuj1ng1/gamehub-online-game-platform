@@ -16,7 +16,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ command: [command: GomokuCommand] }>()
 const surrenderOpen = ref(false)
-const { serverNow, remainingMs } = useServerCountdown(() => props.snapshot.turnDeadlineTs)
+const { remainingMs } = useServerCountdown(() => props.snapshot.turnDeadlineTs)
 
 const sides = computed(() => (['BLACK', 'WHITE'] as const).map((color) => {
   const id = color === 'BLACK' ? props.snapshot.blackActorId : props.snapshot.whiteActorId
@@ -33,7 +33,7 @@ const canUndo = computed(() => {
     && sides.value.find((side) => side.color === last?.color)?.id === props.actorId
 })
 const negotiation = computed(() => props.snapshot.pendingNegotiation)
-const negotiateMs = computed(() => Math.max(0, (negotiation.value?.expireTs ?? 0) - serverNow.value))
+const { remainingMs: negotiateMs } = useServerCountdown(() => negotiation.value?.expireTs)
 
 watch(playing, (active) => {
   if (!active) {
@@ -79,7 +79,7 @@ function surrender() {
           <small>悔棋 {{ snapshot.undoRemain[side.id] }}/2 · 求和 {{ snapshot.drawRemain[side.id] }}/2</small>
         </div>
         <span v-if="snapshot.currentTurnColor === side.color" class="step-clock tabular-numbers">
-          {{ Math.ceil(remainingMs / 1000) }}s
+          {{ Math.min(snapshot.stepLimitSec, Math.ceil(remainingMs / 1000)) }}s
         </span>
         <div
           v-if="snapshot.currentTurnColor === side.color"
@@ -95,7 +95,7 @@ function surrender() {
           {{ negotiation.fromActorId === actorId ? '已发出' : '收到' }}
           {{ negotiation.kind === 'UNDO' ? '悔棋' : '求和' }}请求
         </strong>
-        <p>还有 {{ Math.ceil(negotiateMs / 1000) }} 秒自动拒绝，步时继续。</p>
+        <p>还有 {{ Math.min(10, Math.ceil(negotiateMs / 1000)) }} 秒自动拒绝，步时继续。</p>
       </div>
       <div v-if="canAct && negotiation.fromActorId !== actorId" class="action-row">
         <NButton secondary size="small" @click="respond(false)">拒绝</NButton>

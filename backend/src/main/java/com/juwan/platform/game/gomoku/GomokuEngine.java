@@ -370,7 +370,7 @@ public final class GomokuEngine implements GameEngine {
             return null;
         }
 
-        // 首个有效超时若遇到双离线，双方都没有获胜资格，本局不产生战绩。
+        // 首个有效超时若遇到双离线，本局不产生战绩，双方也不计单方判负。
         boolean bothOffline = state.offlineActors.size() == 2;
         String loser = graceLoser == null ? state.actorFor(state.turn) : graceLoser;
         String reason = graceLoser == null ? STEP_TIMEOUT : ForfeitReason.GRACE_TIMEOUT.name();
@@ -380,7 +380,7 @@ public final class GomokuEngine implements GameEngine {
                 bothOffline ? EndType.INVALID : EndType.EARLY_END,
                 bothOffline ? null : state.opponentOf(loser),
                 bothOffline ? "BOTH_OFFLINE" : reason,
-                graceLoser,
+                bothOffline ? null : graceLoser,
                 List.of()
         );
     }

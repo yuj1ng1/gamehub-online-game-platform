@@ -11,6 +11,7 @@ import GuessHintBar from './GuessHintBar.vue'
 
 const props = defineProps<{
   snapshot: DrawGuessSnapshot
+  remainingSeconds: number
   actorId: string
   syncVersion: number
   disabled: boolean
@@ -20,7 +21,6 @@ const props = defineProps<{
 const canvas = ref<InstanceType<typeof DrawCanvas> | null>(null)
 const brush = ref<Brush>({ tool: 'PEN', widthLevel: 'M', color: '#000000' })
 const { remainingMs } = useServerCountdown(() => props.snapshot.deadlineTs)
-const seconds = computed(() => Math.ceil(remainingMs.value / 1000))
 const drawer = computed(() => props.snapshot.drawerActorId === props.actorId)
 const showTools = computed(() => drawer.value && props.snapshot.phase === 'DRAWING')
 const canAct = computed(() => drawer.value && !props.disabled && remainingMs.value > 0)
@@ -63,7 +63,7 @@ function editCanvas(cmd: 'UNDO_STROKE' | 'CLEAR_CANVAS') {
           <div class="phase-heading">
             <Pencil :size="18" aria-hidden="true" />
             <strong>{{ drawer ? '选一个词开始作画' : drawerName + ' 正在选词' }}</strong>
-            <span class="tabular-numbers">{{ seconds }}s</span>
+            <span class="tabular-numbers">{{ remainingSeconds }}s</span>
           </div>
           <progress :value="Math.min(10000, remainingMs)" max="10000" aria-label="选词剩余时间" />
           <div v-if="drawer && snapshot.candidateWords" class="word-options">
@@ -87,7 +87,7 @@ function editCanvas(cmd: 'UNDO_STROKE' | 'CLEAR_CANVAS') {
           <div class="phase-heading">
             <Check :size="18" aria-hidden="true" />
             <strong>{{ snapshot.selectedWord ? '谜底 ' + snapshot.selectedWord : '画手离线，本轮结束' }}</strong>
-            <span class="tabular-numbers">{{ seconds }}s</span>
+            <span class="tabular-numbers">{{ remainingSeconds }}s</span>
           </div>
           <ul class="round-scores">
             <li v-for="(gain, id) in snapshot.roundScores" :key="id">
@@ -103,7 +103,7 @@ function editCanvas(cmd: 'UNDO_STROKE' | 'CLEAR_CANVAS') {
           <div class="phase-heading">
             <Clock3 :size="18" aria-hidden="true" />
             <strong>等待玩家重连</strong>
-            <span class="tabular-numbers">{{ seconds }}s</span>
+            <span class="tabular-numbers">{{ remainingSeconds }}s</span>
           </div>
           <p class="phase-note">至少两名在座玩家在线后继续作画。</p>
         </section>

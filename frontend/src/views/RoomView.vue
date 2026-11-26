@@ -23,8 +23,14 @@ import { useAuthStore } from '../stores/auth'
 import { useRoomStore } from '../stores/room'
 import { useWsStore } from '../stores/ws'
 import { gameVisuals, roomStateLabels } from '../theme/gameVisuals'
-import type { GameCommand, Point } from '../ws/gameProtocol'
+import type { DrawPhase, GameCommand, Point } from '../ws/gameProtocol'
 import type { WsInputs } from '../ws/protocol'
+
+const DRAW_PHASE_LIMIT_SECONDS: Partial<Record<DrawPhase, number>> = {
+  PICKING_WORD: 10,
+  DRAWING: 60,
+  SUB_SETTLING: 5,
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -45,7 +51,20 @@ const phaseDeadline = computed(() => gomoku.value?.turnDeadlineTs
   ?? drawGuess.value?.deadlineTs
   ?? snapshot.value?.phaseDeadlineTs)
 const { serverNow, remainingMs } = useServerCountdown(phaseDeadline)
-const countdown = computed(() => Math.ceil(remainingMs.value / 1000))
+const countdown = computed(() => {
+  const seconds = Math.ceil(remainingMs.value / 1000)
+  const gomokuState = gomoku.value
+  if (gomokuState?.turnDeadlineTs != null) {
+    return Math.min(seconds, gomokuState.stepLimitSec)
+  }
+
+  const drawState = drawGuess.value
+  if (drawState?.deadlineTs != null) {
+    return Math.min(seconds, DRAW_PHASE_LIMIT_SECONDS[drawState.phase] ?? seconds)
+  }
+
+  return seconds
+})
 
 const loadError = ref('')
 const editOpen = ref(false)
@@ -119,8 +138,10 @@ watch(() => room.settlement?.matchNo, (matchNo) => {
   if (!matchNo) {
     settlementOpen.value = false
   } else if (room.settlement?.winningLine.length) {
-    // 让棋盘先呈现获胜连线，再打开可关闭的结算面板。
-    settlementTimer = window.setTimeout(() => settlementOpen.value = true, 400)
+    // 获胜连线每 400ms 呼吸一次，展示四个周期后再自动打开结算面板。
+    settlementTimer = window.setTimeout(() => {
+      settlementOpen.value = true
+    }, 1600)
   } else {
     settlementOpen.value = true
   }
@@ -402,6 +423,7 @@ function returnToLobby(prefill = false) {
           v-else-if="drawGuess"
           :key="drawGuess.matchNo"
           :snapshot="drawGuess"
+          :remaining-seconds="countdown"
           :sync-version="room.gameSyncVersion"
           :actor-id="actorId"
           :disabled="!canPlay"

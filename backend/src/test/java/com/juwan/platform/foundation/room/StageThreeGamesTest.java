@@ -2,6 +2,7 @@ package com.juwan.platform.foundation.room;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.juwan.platform.common.filter.RateLimiterRegistry;
 import com.juwan.platform.common.filter.SensitiveWordDfaFilter;
@@ -247,6 +248,29 @@ class StageThreeGamesTest {
         assertThat(published).isEmpty();
         timers.advanceBy(16_000);
         assertThat(spectator.count("MATCH_SETTLED")).isEqualTo(1);
+    }
+
+    @Test
+    void 双离线宽限先到判无效且双方均不计判负() throws Exception {
+        Gomoku game = gomoku(60);
+        Client spectator = spectate();
+        timers.advanceBy(1_000);
+        game.black.drop();
+        game.white.drop();
+
+        timers.advanceBy(44_999);
+        assertThat(spectator.count("MATCH_SETTLED")).isZero();
+        timers.advanceBy(1);
+        JsonNode settled = spectator.latest("MATCH_SETTLED");
+        assertThat(settled.path("endType").asText()).isEqualTo("INVALID");
+        assertThat(settled.path("reason").asText()).isEqualTo("BOTH_OFFLINE");
+        assertThat(settled.path("standings")).hasSize(2).allSatisfy(standing ->
+                assertThat(standing.path("forfeit")).isEqualTo(BooleanNode.FALSE)
+        );
+
+        timers.advanceBy(14_000);
+        assertThat(spectator.count("MATCH_SETTLED")).isEqualTo(1);
+        assertThat(published).isEmpty();
     }
 
     @Test
