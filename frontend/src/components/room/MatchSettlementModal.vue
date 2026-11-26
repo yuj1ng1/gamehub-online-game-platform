@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, RotateCcw } from '@lucide/vue'
+import { ArrowLeft, ChartNoAxesCombined, RotateCcw } from '@lucide/vue'
 import { NButton, NModal } from 'naive-ui'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
-import type { MatchOutcome, MatchSettled } from '../../ws/gameProtocol'
+import PaceCompareModal from '../../games/minesweeper/PaceCompareModal.vue'
+import { factionLabels } from '../../games/undercover/undercoverLabels'
+import type { MatchOutcome, MatchSettled, MatchStanding, UndercoverFaction } from '../../ws/gameProtocol'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
 
 const props = defineProps<{
@@ -14,6 +16,7 @@ const props = defineProps<{
 }>()
 const show = defineModel<boolean>('show', { required: true })
 defineEmits<{ playAgain: []; leave: [] }>()
+const showPace = ref(false)
 
 const outcomeLabels: Record<MatchOutcome, string> = {
   WIN: '获胜',
@@ -51,6 +54,31 @@ const reasons: Record<string, string> = {
   GRACE_TIMEOUT: '离线宽限期已满',
   INSUFFICIENT_ONLINE_PLAYERS: '在座在线玩家不足两人',
   ROUNDS_COMPLETED: '作画轮次已完成',
+  FACTION_WON: '已分出获胜阵营',
+  THREE_PEACE_ROUNDS: '连续三轮无人出局',
+  RACE_COMPLETED: '所有选手已结束竞速',
+  RACE_TIMEOUT: '竞速时间已到',
+  USER_MUTED: '玩家因禁言判离',
+  ACCOUNT_BANNED: '玩家因封禁判离',
+}
+const metricHeading = computed(() => ({
+  GOMOKU: '执子',
+  DRAW_GUESS: '积分',
+  UNDERCOVER: '阵营',
+  MINESWEEPER: '核算用时',
+})[props.settled.gameCode])
+
+function metric(player: MatchStanding) {
+  switch (props.settled.gameCode) {
+    case 'GOMOKU':
+      return player.inGameRole === 'BLACK' ? '黑' : '白'
+    case 'DRAW_GUESS':
+      return player.scoreValue
+    case 'UNDERCOVER':
+      return factionLabels[player.inGameRole as UndercoverFaction] ?? '—'
+    case 'MINESWEEPER':
+      return player.durationScoreMs == null ? '未完赛' : (player.durationScoreMs / 1000).toFixed(3) + ' s'
+  }
 }
 </script>
 
@@ -59,15 +87,22 @@ const reasons: Record<string, string> = {
     <div class="result-banner" :data-status="status">
       <strong>{{ headline }}</strong>
       <span v-if="settled.reason && reasons[settled.reason]">{{ reasons[settled.reason] }}</span>
+      <span v-if="settled.winningFactions?.length">
+        {{ settled.winningFactions.map((faction) => factionLabels[faction]).join('与') }}获胜
+      </span>
       <span v-if="!settled.isValidMatch">本局不计战绩。</span>
     </div>
     <p v-if="settled.stepCount !== null" class="steps">共 {{ settled.stepCount }} 手</p>
-    <table class="standings">
+    <div v-if="settled.gameCode === 'UNDERCOVER'" class="word-reveal">
+      <p>平民词 <strong>{{ settled.civilianWord }}</strong></p>
+      <p>卧底词 <strong>{{ settled.undercoverWord }}</strong></p>
+    </div>
+    <table v-if="!showPace" class="standings tabular-numbers">
       <thead>
         <tr>
           <th scope="col">名次</th>
           <th scope="col">玩家</th>
-          <th scope="col">{{ settled.gameCode === 'DRAW_GUESS' ? '积分' : '执子' }}</th>
+          <th scope="col">{{ metricHeading }}</th>
           <th scope="col">结果</th>
         </tr>
       </thead>
@@ -84,13 +119,26 @@ const reasons: Record<string, string> = {
               </div>
             </div>
           </td>
-          <td>
-            {{ settled.gameCode === 'DRAW_GUESS' ? player.scoreValue : player.inGameRole === 'BLACK' ? '黑' : '白' }}
-          </td>
+          <td>{{ metric(player) }}</td>
           <td>{{ outcomeLabels[player.outcome] }}</td>
         </tr>
       </tbody>
     </table>
+    <PaceCompareModal
+      v-if="showPace && settled.paceComparison"
+      :comparison="settled.paceComparison"
+      :standings="settled.standings"
+    />
+    <NButton
+      v-if="settled.paceComparison?.length"
+      class="pace-toggle"
+      secondary
+      :aria-expanded="showPace"
+      @click="showPace = !showPace"
+    >
+      <template #icon><ChartNoAxesCombined :size="16" aria-hidden="true" /></template>
+      {{ showPace ? '查看结算排名' : '用时与配速对比' }}
+    </NButton>
     <p v-if="host && settled.gameCode === 'GOMOKU'" class="steps">原席续局将自动互换黑白棋。</p>
     <div class="dialog-actions">
       <NButton secondary :disabled="disabled" @click="$emit('leave')">
@@ -134,6 +182,23 @@ const reasons: Record<string, string> = {
 .steps {
   margin-block: var(--space-2);
   color: var(--text-secondary);
+}
+
+.word-reveal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  color: #4c1d65;
+  background: #f5e9fe;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.pace-toggle {
+  min-height: 44px;
+  margin-block: var(--space-2);
 }
 
 .standings {

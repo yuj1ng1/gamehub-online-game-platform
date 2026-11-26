@@ -5,7 +5,7 @@ import { unpackGameSnapshot } from '../ws/gameProtocol'
 import type { GameSnapshot, MatchSettled } from '../ws/gameProtocol'
 import type { ChatMessage, Downstream, RoomSnapshot, Seat } from '../ws/protocol'
 import { useAuthStore } from './auth'
-import { updateDrawGuess, updateGomoku } from './gameState'
+import { finishMinesweeper, updateDrawGuess, updateGomoku, updateMinesweeper, updateUndercover } from './gameState'
 
 const CHAT_HISTORY_LIMIT = 100
 
@@ -242,6 +242,21 @@ export const useRoomStore = defineStore('room', () => {
               system: true,
             })
           }
+        } else if (gameSnapshot.value?.gameCode === 'UNDERCOVER') {
+          gameSnapshot.value = updateUndercover(
+            gameSnapshot.value,
+            frame.data,
+            auth.session?.actorId,
+          )
+          if (frame.data.eventType === 'UNDERCOVER_PLAYER_ELIMINATED') {
+            const { actorId } = frame.data
+            snapshot.value = {
+              ...snapshot.value,
+              seats: snapshot.value.seats.map((seat) => seat.actorId === actorId ? { ...seat, eliminated: true } : seat),
+            }
+          }
+        } else if (gameSnapshot.value?.gameCode === 'MINESWEEPER') {
+          gameSnapshot.value = updateMinesweeper(gameSnapshot.value, frame.data)
         }
         break
       case 'MATCH_SETTLED':
@@ -259,6 +274,15 @@ export const useRoomStore = defineStore('room', () => {
           }
         } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
           gameSnapshot.value = { ...gameSnapshot.value, phase: 'FINISHED', deadlineTs: null, candidateWords: null }
+        } else if (gameSnapshot.value?.gameCode === 'UNDERCOVER') {
+          gameSnapshot.value = {
+            ...gameSnapshot.value,
+            myWord: '',
+            hasWord: undefined,
+            statusHint: undefined,
+          }
+        } else if (gameSnapshot.value?.gameCode === 'MINESWEEPER') {
+          gameSnapshot.value = finishMinesweeper(gameSnapshot.value, frame.data.paceComparison ?? [])
         }
         break
     }

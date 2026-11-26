@@ -10,6 +10,8 @@ import com.juwan.platform.common.util.ClockUtil;
 import com.juwan.platform.common.util.TokenSigner.Role;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
 import com.juwan.platform.foundation.room.mapper.MatchSequenceMapper;
+import com.juwan.platform.foundation.room.RoomTimerTestSupport.ManualTimers;
+import com.juwan.platform.foundation.room.RoomTimerTestSupport.TestClock;
 import com.juwan.platform.foundation.session.SessionRegistry;
 import com.juwan.platform.foundation.session.SessionService;
 import com.juwan.platform.foundation.session.WsHandshakeInterceptor;
@@ -27,14 +29,8 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -62,7 +58,11 @@ class StageThreeGamesTest {
     private final RoomService rooms = new RoomService(
             clock,
             pool,
-            new RoomRules(forbidden, json),
+            new RoomRules(
+                    forbidden,
+                    json,
+                    false
+            ),
             timers,
             new RoomNotifications(clock, outbound),
             catalog,
@@ -720,81 +720,4 @@ class StageThreeGamesTest {
         }
     }
 
-    private static final class TestClock extends Clock {
-        long now = Instant.parse("2026-11-25T08:00:00Z").toEpochMilli();
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return Clock.fixed(instant(), zone);
-        }
-
-        @Override
-        public Instant instant() {
-            return Instant.ofEpochMilli(now);
-        }
-    }
-
-    /** 顺序推进真实底座登记的回调，生产调度器的三元组另有阶段二回归测试。 */
-    private static final class ManualTimers extends RoomSchedulerRegistry {
-        private final TestClock clock;
-        private final Map<String, Task> tasks = new LinkedHashMap<>();
-
-        ManualTimers(TestClock clock) {
-            super(clock);
-            this.clock = clock;
-        }
-
-        @Override
-        void schedule(RoomContext room, String key, long deadlineTs, Runnable callback) {
-            room.requireLock();
-            tasks.put(key, new Task(
-                    key,
-                    room,
-                    deadlineTs,
-                    callback
-            ));
-        }
-
-        @Override
-        void cancel(RoomContext room, String key) {
-            room.requireLock();
-            tasks.remove(key);
-        }
-
-        @Override
-        void cancelRoom(RoomContext room) {
-            room.requireLock();
-            tasks.values().removeIf(task -> task.room() == room);
-        }
-
-        void advanceBy(long milliseconds) {
-            long target = clock.now + milliseconds;
-            while (true) {
-                Task earliest = tasks.values().stream()
-                        .filter(task -> task.deadlineTs() <= target)
-                        .min(Comparator.comparingLong(Task::deadlineTs))
-                        .orElse(null);
-                if (earliest == null) {
-                    clock.now = target;
-                    return;
-                }
-                tasks.remove(earliest.key());
-                clock.now = Math.max(clock.now, earliest.deadlineTs());
-                earliest.room().lock.lock();
-                try {
-                    earliest.callback().run();
-                } finally {
-                    earliest.room().lock.unlock();
-                }
-            }
-        }
-
-        private record Task(String key, RoomContext room, long deadlineTs, Runnable callback) {
-        }
-    }
 }

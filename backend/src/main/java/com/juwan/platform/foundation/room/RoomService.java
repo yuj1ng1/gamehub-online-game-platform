@@ -10,6 +10,8 @@ import com.juwan.platform.common.filter.SensitiveWordDfaFilter;
 import com.juwan.platform.common.util.ClockUtil;
 import com.juwan.platform.common.util.TokenSigner.Role;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
+import com.juwan.platform.foundation.room.EngineDispatchResult.OutboundPacket;
+import com.juwan.platform.foundation.room.EngineDispatchResult.TargetScope;
 import com.juwan.platform.foundation.room.RoomContext.Grace;
 import com.juwan.platform.foundation.room.RoomContext.Member;
 import com.juwan.platform.foundation.room.RoomNotifications.Reply;
@@ -26,6 +28,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -315,7 +318,19 @@ public class RoomService {
         room.lock.lock();
         try {
             session.updatePrincipal(principal);
-            if (findMember(room, session) != null) {
+            Member member = findMember(room, session);
+            if (member == null) {
+                return;
+            }
+            if (member.seatNo >= 0 && room.state == RoomState.PLAYING && !canPlay(principal, room.gameCode)) {
+                leave(
+                        room,
+                        member,
+                        ForfeitReason.USER_MUTED,
+                        null,
+                        clock.millis()
+                );
+            } else {
                 notifications.stateChanged(
                         room,
                         "PROFILE_UPDATED",
@@ -839,18 +854,11 @@ public class RoomService {
             rearmGraceTimers(room);
         }
 
-        for (EngineDispatchResult.OutboundPacket packet : result.outboundPackets()) {
-            notifications.publish(
+        for (OutboundPacket packet : result.outboundPackets()) {
+            publishPacket(
                     room,
-                    packet.msgType(),
-                    packet.payload(),
-                    reply,
-                    target -> switch (packet.scope()) {
-                        case ALL_IN_ROOM -> true;
-                        case SEATED_ONLY -> target.seatNo >= 0 && !target.eliminated;
-                        case SPECTATORS_AND_ELIMINATED -> target.seatNo < 0 || target.eliminated;
-                        case DIRECT_ACTORS -> packet.targetActorIds().contains(target.principal().actorId());
-                    }
+                    packet,
+                    reply
             );
         }
         if (settled) {
@@ -867,6 +875,26 @@ public class RoomService {
             );
             publishSettlement(room, settlement);
         }
+    }
+
+    private void publishPacket(
+            RoomContext room,
+            OutboundPacket packet,
+            Reply reply
+    ) {
+        notifications.publish(
+                room,
+                packet.msgType(),
+                packet.payload(),
+                reply,
+                target -> switch (packet.scope()) {
+                    case ALL_IN_ROOM -> true;
+                    case SEATED_ONLY -> target.seatNo >= 0 && !target.eliminated;
+                    // 投票出局保留座号，但场上存活玩家永远不在旁观投递范围内。
+                    case SPECTATORS_AND_ELIMINATED -> target.seatNo < 0 || target.eliminated;
+                    case DIRECT_ACTORS -> packet.targetActorIds().contains(target.principal().actorId());
+                }
+        );
     }
 
     private void runEngineTimer(RoomContext room, EngineDispatchResult.ScheduledTask task) {
@@ -994,21 +1022,24 @@ public class RoomService {
 
         room.lastActionTs = now;
         boolean spectatorChannel = isolated && spectator;
-        notifications.publish(
+        ChatMessage message = new ChatMessage(
+                UUID.randomUUID(),
+                spectatorChannel ? "SPECTATOR" : "PUBLIC",
+                principal.actorId(),
+                principal.nickname(),
+                principal.avatarCode(),
+                words.mask(content),
+                now
+        );
+        publishPacket(
                 room,
-                "CHAT_MESSAGE",
-                new ChatMessage(
-                        UUID.randomUUID(),
-                        spectatorChannel ? "SPECTATOR" : "PUBLIC",
-                        principal.actorId(),
-                        principal.nickname(),
-                        principal.avatarCode(),
-                        words.mask(content),
-                        now
+                new OutboundPacket(
+                        spectatorChannel ? TargetScope.SPECTATORS_AND_ELIMINATED : TargetScope.ALL_IN_ROOM,
+                        Set.of(),
+                        "CHAT_MESSAGE",
+                        message
                 ),
-                reply,
-                // 旁观与淘汰频道只投给相同视角，场上玩家不能收到这一批消息。
-                target -> !spectatorChannel || target.seatNo < 0 || target.eliminated
+                reply
         );
     }
 
@@ -1036,7 +1067,7 @@ public class RoomService {
                 );
             }
         } finally {
-            if (reply != null) {
+            if (reply != null || reason == ForfeitReason.USER_MUTED) {
                 notifications.direct(
                         room,
                         member,
@@ -1045,7 +1076,7 @@ public class RoomService {
                                 "reason", "LEFT",
                                 "roomInstanceId", room.roomInstanceId
                         ),
-                        reply.reqId()
+                        reply == null ? null : reply.reqId()
                 );
             }
             detach(room, member);

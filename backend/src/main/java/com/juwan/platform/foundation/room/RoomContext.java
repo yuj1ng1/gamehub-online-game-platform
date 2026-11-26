@@ -1,5 +1,7 @@
 package com.juwan.platform.foundation.room;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
 import com.juwan.platform.foundation.session.SessionEntry;
 
@@ -7,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,6 +35,7 @@ public final class RoomContext {
     boolean allowSpectate;
     int maxPlayers;
     Map<String, Object> ruleConfig;
+    private JsonNode testFixture;
     long phaseEpoch;
     long lastActionTs;
     MatchStartContext match;
@@ -81,6 +85,24 @@ public final class RoomContext {
 
     public Map<String, Object> ruleConfig() {
         return ruleConfig;
+    }
+
+    /** 返回仅供引擎开局读取的测试配置，房间公开规则不包含该字段。 */
+    public JsonNode testFixture() {
+        requireLock();
+        return testFixture == null ? MissingNode.getInstance() : testFixture.deepCopy();
+    }
+
+    /** 按座号读取实际开局席位，用于校验固定角色或发言位的测试夹具。 */
+    public List<Integer> seatNumbers() {
+        requireLock();
+        return seats.values().stream().map(member -> member.seatNo).sorted().toList();
+    }
+
+    /** 供开局时构造逐个观战者的定向消息。 */
+    public List<String> spectatorActorIds() {
+        requireLock();
+        return List.copyOf(spectators.keySet());
     }
 
     public Object gameState() {
@@ -134,6 +156,7 @@ public final class RoomContext {
         allowSpectate = settings.allowSpectate();
         maxPlayers = settings.maxPlayers();
         ruleConfig = settings.ruleConfig();
+        testFixture = settings.testFixture();
     }
 
     boolean isPrivate() {

@@ -79,7 +79,9 @@ interface WsOutputs {
   CHAT_MESSAGE: ChatMessage
   /** 局内快照总是按接收者视角单独发送。 */
   GAME_SNAPSHOT: GameWireSnapshot
+  /** 卧底发词与扫雷格子增量定向发送，舞台状态和竞速进度公开。 */
   GAME_EVENT: GameEvent
+  /** 终局才公开卧底词对与阵营，以及扫雷成绩和配速。 */
   MATCH_SETTLED: MatchSettled
   ERROR_ACK: { reqId: string | null; code: number; msg: string; detail?: unknown }
 }

@@ -6,7 +6,7 @@ import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.common.filter.InputSanitizer;
 import com.juwan.platform.common.filter.SensitiveWordDfaFilter;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 
 /** 权威校验建房及规则更新字段，客户端只能设置该游戏允许的选项。 */
 @Component
-@RequiredArgsConstructor
 public class RoomRules {
 
     private static final Pattern PASSWORD = Pattern.compile("[0-9]{4,6}");
@@ -28,6 +27,17 @@ public class RoomRules {
 
     private final SensitiveWordDfaFilter words;
     private final ObjectMapper json;
+    private final boolean fixtureEnabled;
+
+    public RoomRules(
+            SensitiveWordDfaFilter words,
+            ObjectMapper json,
+            @Value("${app.testing.fixture-enabled:false}") boolean fixtureEnabled
+    ) {
+        this.words = words;
+        this.json = json;
+        this.fixtureEnabled = fixtureEnabled;
+    }
 
     Settings create(GameCatalog.Game game, JsonNode input) {
         JsonNode defaults = game.defaultConfig();
@@ -52,7 +62,8 @@ public class RoomRules {
                         true
                 ),
                 input.path("ruleConfig"),
-                defaults
+                defaults,
+                null
         );
     }
 
@@ -82,7 +93,8 @@ public class RoomRules {
                         room.allowSpectate
                 ),
                 input.path("ruleConfig"),
-                json.valueToTree(room.ruleConfig)
+                json.valueToTree(room.ruleConfig),
+                room.testFixture()
         );
     }
 
@@ -124,7 +136,8 @@ public class RoomRules {
             String rawName,
             boolean spectator,
             JsonNode config,
-            JsonNode defaults
+            JsonNode defaults,
+            JsonNode previousFixture
     ) {
         if (playerLimit < min || playerLimit > max) {
             throw new BizException(ErrorCode.PARAM_INVALID, "房间人数超出该游戏允许范围");
@@ -147,8 +160,10 @@ public class RoomRules {
                 config,
                 defaults
         );
+        JsonNode testFixture = checkedFixture(code, config.path("testFixture"), previousFixture);
         config.fieldNames().forEachRemaining(key -> {
             if (!sanitized.containsKey(key)
+                    && !key.equals("testFixture")
                     && !(code == GameCode.DRAW_GUESS && key.equals("maxRounds") && config.get(key).isNull())) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "存在不支持的房间规则");
             }
@@ -157,8 +172,27 @@ public class RoomRules {
                 name,
                 spectator,
                 playerLimit,
-                sanitized
+                sanitized,
+                testFixture
         );
+    }
+
+    private JsonNode checkedFixture(
+            GameCode code,
+            JsonNode fixture,
+            JsonNode previousFixture
+    ) {
+        if (fixture.isMissingNode()) {
+            return previousFixture;
+        }
+        if (!fixtureEnabled || (code != GameCode.UNDERCOVER && code != GameCode.MINESWEEPER)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "当前房间不可使用测试夹具");
+        }
+        if (!fixture.isNull() && !fixture.isObject()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "测试夹具必须是对象");
+        }
+        // 独立于公开规则保存，避免房间快照暴露固定座位、词对或雷图。
+        return fixture.isNull() ? null : fixture.deepCopy();
     }
 
     private Map<String, Object> config(
@@ -291,7 +325,8 @@ public class RoomRules {
             String roomName,
             boolean allowSpectate,
             int maxPlayers,
-            Map<String, Object> ruleConfig
+            Map<String, Object> ruleConfig,
+            JsonNode testFixture
     ) {
     }
 }

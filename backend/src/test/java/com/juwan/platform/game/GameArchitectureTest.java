@@ -1,12 +1,16 @@
 package com.juwan.platform.game;
 
+import com.juwan.platform.game.drawguess.DrawGuessEngine;
 import com.juwan.platform.game.gomoku.GomokuEngine;
+import com.juwan.platform.game.minesweeper.MinesweeperEngine;
+import com.juwan.platform.game.undercover.UndercoverEngine;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +29,16 @@ class GameArchitectureTest {
         Path source = Path.of("src", "main", "java").resolve(GAME_PACKAGE);
         Path classes = Path.of(GomokuEngine.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 .resolve(GAME_PACKAGE);
+        for (Class<?> engine : List.of(
+                GomokuEngine.class,
+                DrawGuessEngine.class,
+                UndercoverEngine.class,
+                MinesweeperEngine.class
+        )) {
+            String gamePackage = engine.getPackageName().substring("com.juwan.platform.game.".length());
+            assertThat(source.resolve(gamePackage)).isDirectory();
+            assertThat(classes.resolve(gamePackage).resolve(engine.getSimpleName() + ".class")).isRegularFile();
+        }
         verify(source, ".java");
         verify(classes, ".class");
     }

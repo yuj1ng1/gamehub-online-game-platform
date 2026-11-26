@@ -1,5 +1,6 @@
 package com.juwan.platform.foundation.room;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.juwan.platform.common.util.TokenSigner.Role;
@@ -29,7 +30,11 @@ record MatchSettlementView(
         List<Standing> standings,
         JsonNode winningLine,
         Integer stepCount,
-        String reason
+        String reason,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String civilianWord,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String undercoverWord,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode winningFactions,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode paceComparison
 ) {
 
     static MatchSettlementView from(RoomContext room, Settlement settlement) {
@@ -62,7 +67,11 @@ record MatchSettlementView(
                         ? summary.path("winningLine")
                         : JsonNodeFactory.instance.arrayNode(),
                 summary.has("stepCount") ? summary.path("stepCount").intValue() : null,
-                summary.path("reason").asText(null)
+                summary.path("reason").asText(null),
+                room.gameCode == GameCode.UNDERCOVER ? summary.path("civilianWord").asText(null) : null,
+                room.gameCode == GameCode.UNDERCOVER ? summary.path("undercoverWord").asText(null) : null,
+                room.gameCode == GameCode.UNDERCOVER ? summary.get("winningFactions") : null,
+                room.gameCode == GameCode.MINESWEEPER ? summary.get("paceComparison") : null
         );
     }
 
@@ -77,7 +86,10 @@ record MatchSettlementView(
                 result.rankNo(),
                 result.outcome(),
                 result.scoreValue(),
-                result.forfeit()
+                result.forfeit(),
+                result.durationScoreMs(),
+                result.mineHits(),
+                result.actualFinishMs()
         );
     }
 
@@ -92,7 +104,10 @@ record MatchSettlementView(
             int rankNo,
             Outcome outcome,
             int scoreValue,
-            boolean forfeit
+            boolean forfeit,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer durationScoreMs,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer mineHits,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer actualFinishMs
     ) {
     }
 }

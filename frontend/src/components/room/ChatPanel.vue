@@ -34,6 +34,9 @@ const draw = computed(() => room.snapshot?.state === 'PLAYING' && room.gameSnaps
   : null)
 const lockText = computed(() => {
   const actor = auth.session?.actorId
+  if (room.snapshot?.state === 'PLAYING' && room.snapshot.gameCode === 'UNDERCOVER' && !spectatorOnly.value) {
+    return '请在推理台的本人回合发言'
+  }
   if (!actor || !draw.value || spectatorOnly.value) {
     return ''
   }

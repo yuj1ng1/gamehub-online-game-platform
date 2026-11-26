@@ -1,4 +1,13 @@
-import type { BoardCell, DrawGuessSnapshot, DrawStroke, GameEvent, GomokuSnapshot } from '../ws/gameProtocol'
+import type {
+  BoardCell,
+  DrawGuessSnapshot,
+  DrawStroke,
+  GameEvent,
+  GomokuSnapshot,
+  MinesweeperSnapshot,
+  RacePace,
+  UndercoverSnapshot,
+} from '../ws/gameProtocol'
 
 /** 依据服务端确认的事件更新棋面，原快照仍可被组件安全比较。 */
 export function updateGomoku(snapshot: GomokuSnapshot, event: GameEvent): GomokuSnapshot {
@@ -135,4 +144,94 @@ function appendStroke(strokes: DrawStroke[], appended: DrawStroke) {
     return [...strokes, appended]
   }
   return [...strokes.slice(0, -1), { ...tail, points: [...tail.points, ...appended.points] }]
+}
+
+/** 公开阶段变化与私人发词卡按独立事件合并，出局后清掉客户端已持有的底词。 */
+export function updateUndercover(
+  snapshot: UndercoverSnapshot,
+  event: GameEvent,
+  actorId: string | undefined,
+): UndercoverSnapshot {
+  switch (event.eventType) {
+    case 'UNDERCOVER_WORD_DEALT':
+      return {
+        ...snapshot,
+        myWord: event.myWord,
+        hasWord: event.hasWord,
+        statusHint: event.statusHint,
+      }
+    case 'UNDERCOVER_STAGE_UPDATED':
+      return { ...snapshot, stage: event.stage }
+    case 'UNDERCOVER_VOTES_REVEALED': {
+      const { roundNo, pk, votes, voteCounts } = event
+      return { ...snapshot, stage: { ...snapshot.stage, lastVoteReveal: { roundNo, pk, votes, voteCounts } } }
+    }
+    case 'UNDERCOVER_PLAYER_ELIMINATED':
+      return event.actorId === actorId
+        ? { ...snapshot, myWord: '', hasWord: undefined, statusHint: '已转入旁观视角' }
+        : snapshot
+    default:
+      return snapshot
+  }
+}
+
+/** 用公开进度更新竞速条，仅在本人盘面存在时应用私人格子增量。 */
+export function updateMinesweeper(snapshot: MinesweeperSnapshot, event: GameEvent): MinesweeperSnapshot {
+  switch (event.eventType) {
+    case 'MINESWEEPER_CELLS_CHANGED': {
+      if (!snapshot.myBoard) {
+        return snapshot
+      }
+      const cells = snapshot.myBoard.cells.map((row) => row.slice())
+      for (const { x, y, state, number } of event.changedCells) {
+        cells[y][x] = { state, number }
+      }
+      return {
+        ...snapshot,
+        myBoard: {
+          ...snapshot.myBoard,
+          firstRevealProtectionAvailable: event.firstRevealProtectionAvailable,
+          cells,
+        },
+        progress: snapshot.progress.map((player) => player.actorId === event.progress.actorId ? event.progress : player),
+      }
+    }
+    case 'MINESWEEPER_PROGRESS': {
+      const { eventType: _, ...progress } = event
+      return {
+        ...snapshot,
+        progress: snapshot.progress.map((player) => player.actorId === progress.actorId ? progress : player),
+      }
+    }
+    case 'MINESWEEPER_FINAL_COUNTDOWN':
+      return {
+        ...snapshot,
+        deadlineTs: event.deadlineTs,
+        sprint: true,
+      }
+    default:
+      return snapshot
+  }
+}
+
+/** 结束帧提供最终进度，补齐仍处于 300ms 合并窗口内的公开变更。 */
+export function finishMinesweeper(snapshot: MinesweeperSnapshot, comparison: RacePace[]): MinesweeperSnapshot {
+  return {
+    ...snapshot,
+    sprint: false,
+    deadlineTs: null,
+    progress: snapshot.progress.map((player) => {
+      const result = comparison.find(({ actorId }) => actorId === player.actorId)
+      return result ? {
+        ...player,
+        status: result.status,
+        mineHits: result.mineHits,
+        elapsedMs: result.elapsedMs,
+        revealedSafeCount: result.revealedSafeCount,
+        remainingMines: result.remainingMines,
+        progressPct: Math.round(1000 * result.revealedSafeCount / result.totalSafeCount) / 10,
+        freezeUntilTs: null,
+      } : player
+    }),
+  }
 }

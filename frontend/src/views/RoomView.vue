@@ -19,6 +19,9 @@ import { useServerCountdown } from '../composables/useServerCountdown'
 import DrawGuessStage from '../games/draw-guess/DrawGuessStage.vue'
 import GomokuBoardCanvas from '../games/gomoku/GomokuBoardCanvas.vue'
 import GomokuControls from '../games/gomoku/GomokuControls.vue'
+import MinesweeperGrid from '../games/minesweeper/MinesweeperGrid.vue'
+import UndercoverStage from '../games/undercover/UndercoverStage.vue'
+import { phaseSeconds } from '../games/undercover/undercoverLabels'
 import { useAuthStore } from '../stores/auth'
 import { useRoomStore } from '../stores/room'
 import { useWsStore } from '../stores/ws'
@@ -45,11 +48,15 @@ const snapshot = computed(() => room.snapshot)
 const gameSnapshot = computed(() => room.gameSnapshot)
 const gomoku = computed(() => gameSnapshot.value?.gameCode === 'GOMOKU' ? gameSnapshot.value : null)
 const drawGuess = computed(() => gameSnapshot.value?.gameCode === 'DRAW_GUESS' ? gameSnapshot.value : null)
+const undercover = computed(() => gameSnapshot.value?.gameCode === 'UNDERCOVER' ? gameSnapshot.value : null)
+const minesweeper = computed(() => gameSnapshot.value?.gameCode === 'MINESWEEPER' ? gameSnapshot.value : null)
 const game = computed(() => snapshot.value ? gameVisuals[snapshot.value.gameCode] : null)
 const actorId = computed(() => auth.session?.actorId ?? '')
 const mySeat = computed(() => snapshot.value?.seats.find((seat) => seat.actorId === actorId.value))
 const phaseDeadline = computed(() => gomoku.value?.turnDeadlineTs
   ?? drawGuess.value?.deadlineTs
+  ?? undercover.value?.stage.deadlineTs
+  ?? minesweeper.value?.deadlineTs
   ?? snapshot.value?.phaseDeadlineTs)
 const { serverNow, remainingMs } = useServerCountdown(phaseDeadline)
 const countdown = computed(() => {
@@ -64,6 +71,13 @@ const countdown = computed(() => {
     return Math.min(seconds, DRAW_PHASE_LIMIT_SECONDS[drawState.phase] ?? seconds)
   }
 
+  if (undercover.value?.stage.deadlineTs != null) {
+    return Math.min(seconds, phaseSeconds[undercover.value.stage.phase])
+  }
+  if (minesweeper.value?.deadlineTs != null) {
+    const timeLimit = minesweeper.value.difficulty === 'BEGINNER' ? 180 : 360
+    return Math.min(seconds, minesweeper.value.sprint ? 60 : timeLimit)
+  }
   return seconds
 })
 
@@ -78,11 +92,13 @@ let pendingTimeout: number | undefined
 let syncRequest: string | null = null
 let syncVersion = 0
 let settlementTimer: number | undefined
+let protectionMessage: ReturnType<typeof toast.info> | undefined
 
 const interacting = computed(() => Boolean(snapshot.value && auth.token && ws.status === 'ONLINE' && !room.syncing))
 const disabled = computed(() => !interacting.value || pending.value !== null)
 const reconnecting = computed(() => ws.status === 'RECONNECTING')
-const canPlay = computed(() => !disabled.value && snapshot.value?.state === 'PLAYING' && !!mySeat.value)
+const canPlay = computed(() => !disabled.value && snapshot.value?.state === 'PLAYING'
+  && !!mySeat.value && !mySeat.value.eliminated)
 const canPlace = computed(() => {
   const state = gomoku.value
   if (!state || !canPlay.value || !state.currentTurnColor || remainingMs.value <= 0) {
@@ -149,6 +165,15 @@ watch(() => room.settlement?.matchNo, (matchNo) => {
 })
 
 const unsubscribe = ws.subscribe((frame) => {
+  if (frame.type === 'GAME_EVENT' && frame.roomCode === code.value
+      && frame.data.eventType === 'MINESWEEPER_CELLS_CHANGED') {
+    if (frame.data.protectionTriggered) {
+      protectionMessage = toast.info('触发首击保护，已自动插旗免罚')
+    } else if (frame.data.progress.mineHits > 0 && protectionMessage) {
+      protectionMessage.destroy()
+      protectionMessage = undefined
+    }
+  }
   if (frame.reqId && frame.reqId === syncRequest) {
     syncRequest = null
     if (frame.type === 'ERROR_ACK') {
@@ -173,6 +198,7 @@ const unsubscribe = ws.subscribe((frame) => {
 
 onUnmounted(() => {
   unsubscribe()
+  protectionMessage?.destroy()
   syncVersion += 1
   clearPending()
   window.clearTimeout(settlementTimer)
@@ -234,9 +260,13 @@ function sendGameCommand(command: GameCommand) {
   if (!state || !canPlay.value) {
     return null
   }
-  const payload: GameCommand = state.gameCode === 'DRAW_GUESS'
-    ? { ...command, matchNo: state.matchNo, roundNo: state.roundNo, subRoundNo: state.subRoundNo }
-    : { ...command, matchNo: state.matchNo }
+  const payload: GameCommand = { ...command, matchNo: state.matchNo }
+  if (state.gameCode === 'DRAW_GUESS') {
+    payload.roundNo = state.roundNo
+    payload.subRoundNo = state.subRoundNo
+  } else if (state.gameCode === 'UNDERCOVER') {
+    payload.phaseEpoch = state.stage.phaseEpoch
+  }
 
   // 连续笔迹由画板跟踪每一批回执，普通操作仍复用房间的单请求防重。
   return command.cmd === 'DRAW_STROKE_APPEND'
@@ -430,6 +460,26 @@ function returnToLobby(prefill = false) {
           :disabled="!canPlay"
           :send="sendGameCommand"
         />
+        <UndercoverStage
+          v-else-if="undercover"
+          :key="undercover.matchNo"
+          :snapshot="undercover"
+          :actor-id="actorId"
+          :remaining-ms="remainingMs"
+          :sync-version="room.gameSyncVersion"
+          :disabled="!canPlay"
+          :send="sendGameCommand"
+        />
+        <MinesweeperGrid
+          v-else-if="minesweeper"
+          :key="minesweeper.matchNo"
+          :snapshot="minesweeper"
+          :actor-id="actorId"
+          :server-now="serverNow"
+          :remaining-seconds="countdown"
+          :disabled="!canPlay"
+          :send="sendGameCommand"
+        />
         <div v-else-if="snapshot && game" class="stage-content">
           <div class="stage-icon"><component :is="game.icon" :size="44" aria-hidden="true" /></div>
           <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
@@ -496,6 +546,7 @@ function returnToLobby(prefill = false) {
 
   <MatchSettlementModal
     v-if="room.settlement"
+    :key="room.settlement.matchNo"
     v-model:show="settlementOpen"
     :settled="room.settlement"
     :actor-id="actorId"

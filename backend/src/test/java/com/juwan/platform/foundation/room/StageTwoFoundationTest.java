@@ -65,7 +65,11 @@ class StageTwoFoundationTest {
     private final RoomService rooms = new RoomService(
             clock,
             pool,
-            new RoomRules(words, json),
+            new RoomRules(
+                    words,
+                    json,
+                    false
+            ),
             timers,
             new RoomNotifications(clock, outbound),
             catalog,
