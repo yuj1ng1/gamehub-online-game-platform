@@ -3,9 +3,17 @@ import { CircleUserRound, Crown, LockKeyhole } from '@lucide/vue'
 import { NButton } from 'naive-ui'
 import { computed } from 'vue'
 
+import type { RoomState } from '../../api/room'
 import { useServerCountdown } from '../../composables/useServerCountdown'
 import type { RoomSnapshot } from '../../ws/protocol'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
+
+const GRACE_LIMIT_SECONDS: Partial<Record<RoomState, number>> = {
+  WAITING: 15,
+  READY: 15,
+  PLAYING: 45,
+  SETTLING: 15,
+}
 
 const props = defineProps<{
   snapshot: RoomSnapshot
@@ -20,7 +28,12 @@ defineEmits<{
   returnWaiting: []
 }>()
 
-const { serverNow } = useServerCountdown()
+// 任一席位宽限截止时间变化时同步刷新本地时钟，避免沿用上一轮定时器旧读数。
+const graceDeadlineSignal = computed(() => props.snapshot.seats.reduce(
+  (total, seat) => total + (seat.graceDeadlineTs ?? 0),
+  0,
+))
+const { serverNow } = useServerCountdown(graceDeadlineSignal)
 const seats = computed(() => Array.from(
   { length: props.snapshot.maxPlayers },
   (_, index) => props.snapshot.seats.find((seat) => seat.seatNo === index),
@@ -30,7 +43,10 @@ const host = computed(() => props.snapshot.hostActorId === props.actorId)
 const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.state))
 
 function graceSeconds(deadline: number | null) {
-  return Math.max(0, Math.ceil(((deadline ?? serverNow.value) - serverNow.value) / 1000))
+  const seconds = Math.max(0, Math.ceil(((deadline ?? serverNow.value) - serverNow.value) / 1000))
+  // 心跳下行延迟会让估算的服务端时钟偏慢，按当前房态宽限上限钳制首帧显示。
+  const limit = GRACE_LIMIT_SECONDS[props.snapshot.state]
+  return limit === undefined ? seconds : Math.min(seconds, limit)
 }
 </script>
 

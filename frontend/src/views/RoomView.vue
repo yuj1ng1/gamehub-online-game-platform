@@ -30,6 +30,7 @@ const DRAW_PHASE_LIMIT_SECONDS: Partial<Record<DrawPhase, number>> = {
   PICKING_WORD: 10,
   DRAWING: 60,
   SUB_SETTLING: 5,
+  WAITING_FOR_PLAYERS: 45,
 }
 
 const route = useRoute()
