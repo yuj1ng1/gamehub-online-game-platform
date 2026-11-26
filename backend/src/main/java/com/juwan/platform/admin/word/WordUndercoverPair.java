@@ -1,5 +1,7 @@
 package com.juwan.platform.admin.word;
 
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Getter;
 import lombok.Setter;
@@ -10,6 +12,7 @@ import lombok.Setter;
 @TableName("word_undercover_pair")
 public class WordUndercoverPair {
 
+    @TableId(type = IdType.AUTO)
     private Long id;
     private String wordA;
     private String wordB;

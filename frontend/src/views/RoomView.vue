@@ -14,6 +14,7 @@ import ChatPanel from '../components/room/ChatPanel.vue'
 import MatchSettlementModal from '../components/room/MatchSettlementModal.vue'
 import RoomRulesFields from '../components/room/RoomRulesFields.vue'
 import SeatList from '../components/room/SeatList.vue'
+import FriendMenuButton from '../components/social/FriendMenuButton.vue'
 import { useBreakpoint } from '../composables/useBreakpoint'
 import { useSeatGraceCountdown } from '../composables/useSeatGraceCountdown'
 import { useServerCountdown } from '../composables/useServerCountdown'
@@ -25,6 +26,7 @@ import UndercoverStage from '../games/undercover/UndercoverStage.vue'
 import { phaseSeconds } from '../games/undercover/undercoverLabels'
 import { useAuthStore } from '../stores/auth'
 import { useRoomStore } from '../stores/room'
+import { useSocialStore } from '../stores/social'
 import { useWsStore } from '../stores/ws'
 import { gameVisuals, roomStateLabels } from '../theme/gameVisuals'
 import type { DrawPhase, GameCommand, Point } from '../ws/gameProtocol'
@@ -42,6 +44,7 @@ const router = useRouter()
 const toast = useMessage()
 const auth = useAuthStore()
 const room = useRoomStore()
+const social = useSocialStore()
 const ws = useWsStore()
 const mobile = useBreakpoint()
 const code = computed(() => String(route.params.roomCode ?? ''))
@@ -58,6 +61,8 @@ const minesweeper = computed(() => gameSnapshot.value?.gameCode === 'MINESWEEPER
 const game = computed(() => snapshot.value ? gameVisuals[snapshot.value.gameCode] : null)
 const actorId = computed(() => auth.session?.actorId ?? '')
 const mySeat = computed(() => snapshot.value?.seats.find((seat) => seat.actorId === actorId.value))
+const canInvite = computed(() => auth.role === 'USER' && !!mySeat.value
+  && (snapshot.value?.state === 'WAITING' || snapshot.value?.state === 'READY'))
 const phaseDeadline = computed(() => gomoku.value?.turnDeadlineTs
   ?? drawGuess.value?.deadlineTs
   ?? undercover.value?.stage.deadlineTs
@@ -412,7 +417,9 @@ function returnToLobby(prefill = false) {
           </template>
         </span>
       </div>
+      <FriendMenuButton v-if="mobile" />
       <div v-else class="desktop-actions">
+        <FriendMenuButton />
         <span v-if="interacting" class="network online"><Wifi :size="16" aria-hidden="true" /> 实时连接</span>
         <span v-else class="network"><WifiOff :size="16" aria-hidden="true" /> 等待同步</span>
         <NButton quaternary :disabled="disabled" @click="requestLeave">
@@ -512,11 +519,13 @@ function returnToLobby(prefill = false) {
           :snapshot="snapshot"
           :actor-id="actorId"
           :disabled="disabled"
+          :can-invite="canInvite"
           :grace-seconds="graceSeconds"
           @ready="sendAction('ROOM_READY_SET', { ready: $event })"
           @start="sendAction('ROOM_START_GAME', {})"
           @edit="openRules"
           @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
+          @invite="social.mode = 'invite'"
         />
       </section>
       <NSkeleton v-else height="224px" />
@@ -538,11 +547,13 @@ function returnToLobby(prefill = false) {
             :snapshot="snapshot"
             :actor-id="actorId"
             :disabled="disabled"
+            :can-invite="canInvite"
             :grace-seconds="graceSeconds"
             @ready="sendAction('ROOM_READY_SET', { ready: $event })"
             @start="sendAction('ROOM_START_GAME', {})"
             @edit="openRules"
             @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
+            @invite="social.mode = 'invite'"
           />
         </template>
         <template #chat="{ focusChanged }">
@@ -558,6 +569,7 @@ function returnToLobby(prefill = false) {
     v-model:show="settlementOpen"
     :settled="room.settlement"
     :actor-id="actorId"
+    :room-code="code"
     :host="snapshot?.hostActorId === actorId"
     :disabled="disabled"
     @play-again="sendAction('ROOM_RETURN_WAITING', {})"
@@ -599,7 +611,7 @@ function returnToLobby(prefill = false) {
   </NModal>
 
   <NModal
-    :show="Boolean(room.exit?.closed && auth.token)"
+    :show="Boolean(room.exit?.closed && !room.exit.dismissed && auth.token)"
     preset="card"
     class="dialog-card"
     title="房间已关闭"

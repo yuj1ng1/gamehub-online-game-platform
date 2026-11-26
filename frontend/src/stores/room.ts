@@ -22,7 +22,7 @@ export const useRoomStore = defineStore('room', () => {
   const unread = ref(0)
   const chatVisible = ref(false)
   const syncing = ref(true)
-  const exit = shallowRef<{ reason: string; closed: boolean } | null>(null)
+  const exit = shallowRef<{ reason: string; closed: boolean; dismissed?: boolean } | null>(null)
   const graceDeadlines = new Map<string, number>()
   let instanceId: string | null = null
   let lastSeq = -1
@@ -211,8 +211,10 @@ export const useRoomStore = defineStore('room', () => {
         snapshot.value = { ...snapshot.value, hostActorId: frame.data.newHostActorId }
         break
       case 'ROOM_CLOSED':
-      case 'ROOM_FORCE_DISMISSED':
         exit.value = { reason: frame.data.reason, closed: true }
+        break
+      case 'ROOM_FORCE_DISMISSED':
+        exit.value = { reason: frame.data.reason, closed: true, dismissed: true }
         break
       case 'CHAT_MESSAGE':
         addChat(frame.data)

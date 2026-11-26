@@ -1,5 +1,6 @@
 import type { BanDetails } from '../api/auth'
 import type { GameCode, RoomRules, RoomState } from '../api/room'
+import type { FriendRequest, RoomInvite } from '../api/social'
 import type { GameCommand, GameEvent, GameWireSnapshot, MatchSettled } from './gameProtocol'
 
 export interface PlayerIdentity {
@@ -75,7 +76,9 @@ interface WsOutputs {
   ROOM_PLAYER_RECONNECTED: Presence
   ROOM_HOST_CHANGED: { roomInstanceId: string; newHostActorId: string; reason: string }
   ROOM_CLOSED: { roomInstanceId: string; reason: 'IDLE_TIMEOUT' | 'EMPTY_SEATS' }
-  ROOM_FORCE_DISMISSED: { reason: string }
+  ROOM_FORCE_DISMISSED: { roomInstanceId: string; reason: string }
+  SOCIAL_FRIEND_REQUEST: FriendRequest
+  SOCIAL_ROOM_INVITE: RoomInvite
   CHAT_MESSAGE: ChatMessage
   /** 局内快照总是按接收者视角单独发送。 */
   GAME_SNAPSHOT: GameWireSnapshot
@@ -121,6 +124,8 @@ const outputTypes = {
   ROOM_HOST_CHANGED: true,
   ROOM_CLOSED: true,
   ROOM_FORCE_DISMISSED: true,
+  SOCIAL_FRIEND_REQUEST: true,
+  SOCIAL_ROOM_INVITE: true,
   CHAT_MESSAGE: true,
   GAME_SNAPSHOT: true,
   GAME_EVENT: true,

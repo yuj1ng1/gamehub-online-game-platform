@@ -111,8 +111,17 @@ public class AuthService {
         if (user == null || !matches) {
             throw invalidLogin();
         }
-        user = requireUnbanned(user);
+        return sessions.withAccountLifecycle(user.getId(), entry -> {
+            // 哈希计算在锁外完成。锁内重读以使用最新的封禁、禁言和密码状态。
+            SysUser current = users.selectById(user.getId());
+            if (current == null || !current.getPasswordHash().equals(user.getPasswordHash())) {
+                throw invalidLogin();
+            }
+            return bindLogin(requireUnbanned(current));
+        });
+    }
 
+    private Login bindLogin(SysUser user) {
         String actorId = "U_" + user.getId();
         String tokenId = CodeGenerator.tokenId();
         IssuedToken token = signer.issue(

@@ -83,6 +83,7 @@ public class GameCatalog {
         private String gameName;
         private int minPlayers;
         private int maxPlayers;
+        private int sortWeight;
         private Status status;
         private String defaultConfigJson;
         private String announcement;

@@ -8,6 +8,7 @@ import { logout } from '../../api/auth'
 import { errorMessage } from '../../api/http'
 import { useAuthStore } from '../../stores/auth'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
+import FriendMenuButton from '../social/FriendMenuButton.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -19,7 +20,7 @@ const links = computed(() => {
     { key: '/', label: '游戏大厅' },
     { key: '/leaderboards', label: '排行榜' },
   ]
-  if (auth.role === 'USER' || auth.role === 'ADMIN') {
+  if (auth.role === 'USER') {
     options.push({ key: '/profile', label: '个人中心' })
   }
   if (auth.role === 'ADMIN') {
@@ -59,6 +60,7 @@ async function signOut() {
       </nav>
 
       <div v-if="auth.session" class="account">
+        <FriendMenuButton />
         <PlayerAvatar :code="auth.session.avatarCode" :size="30" />
         <span class="identity">
           <strong>{{ auth.session.nickname }}</strong>

@@ -48,6 +48,12 @@ public final class SessionEntry {
         return connection;
     }
 
+    /** 供好友状态与定向通知读取单一连接快照。 */
+    public Connection onlineConnection() {
+        Connection current = connection;
+        return current != null && current.isOpen() ? current : null;
+    }
+
     void setConnection(Connection updated) {
         connection = updated;
     }

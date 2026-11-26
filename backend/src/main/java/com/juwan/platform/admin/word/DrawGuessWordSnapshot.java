@@ -37,7 +37,8 @@ public final class DrawGuessWordSnapshot implements WordSnapshotProvider, Applic
         }
     }
 
-    private void refresh() {
+    /** 定时与治理刷新串行读取，避免旧查询晚返回时覆盖新快照。 */
+    synchronized void refresh() {
         enabled = mapper.selectList(Wrappers.lambdaQuery(WordDrawGuess.class)
                         .select(
                                 WordDrawGuess::getWordText,

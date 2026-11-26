@@ -32,4 +32,17 @@ public record ActorPrincipal(
                 muteUntil
         );
     }
+
+    public ActorPrincipal withMuteUntil(LocalDateTime until) {
+        return new ActorPrincipal(
+                actorId,
+                userId,
+                role,
+                tokenId,
+                expiresAt,
+                nickname,
+                avatarCode,
+                until
+        );
+    }
 }

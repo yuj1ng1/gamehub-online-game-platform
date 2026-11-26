@@ -1,0 +1,65 @@
+.admin-content .admin-heading,
+.admin-content .admin-toolbar,
+.admin-content .admin-pager,
+.admin-content .admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.admin-content .admin-heading,
+.admin-content .admin-pager {
+  justify-content: space-between;
+}
+
+.admin-content .admin-heading h1 { margin: 0; }
+
+.admin-content .admin-toolbar .form-control {
+  width: min(100%, 230px);
+}
+
+.admin-content .admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.admin-content .admin-table {
+  width: 100%;
+  min-width: 580px;
+  border-collapse: collapse;
+}
+
+.admin-content .admin-table :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-content .admin-table th {
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.admin-content .admin-table small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.admin-content .admin-pager {
+  margin-top: var(--space-3);
+  color: var(--text-secondary);
+}
+
+.admin-content .admin-empty {
+  padding: 24px 0;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.admin-content .admin-success { color: #166534; }
+.admin-content .admin-warning { color: #92400e; }
+.admin-content .admin-danger { color: #b91c1c; }

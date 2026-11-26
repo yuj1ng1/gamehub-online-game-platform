@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleUserRound, Crown, LockKeyhole } from '@lucide/vue'
+import { CircleUserRound, Crown, LockKeyhole, Plus } from '@lucide/vue'
 import { NButton } from 'naive-ui'
 import { computed } from 'vue'
 
@@ -10,6 +10,7 @@ const props = defineProps<{
   snapshot: RoomSnapshot
   actorId: string
   disabled: boolean
+  canInvite?: boolean
   graceSeconds: (actorId: string) => number
 }>()
 
@@ -18,6 +19,7 @@ defineEmits<{
   edit: []
   ready: [value: boolean]
   returnWaiting: []
+  invite: []
 }>()
 
 const seats = computed(() => Array.from(
@@ -66,7 +68,18 @@ const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.stat
             class="empty-avatar"
             aria-hidden="true"
           />
-          <span class="empty-seat">空座位</span>
+          <NButton
+            v-if="canInvite"
+            size="small"
+            quaternary
+            type="primary"
+            :disabled="disabled"
+            @click="$emit('invite')"
+          >
+            <template #icon><Plus :size="15" aria-hidden="true" /></template>
+            邀请好友
+          </NButton>
+          <span v-else class="empty-seat">空座位</span>
         </template>
       </li>
     </ol>

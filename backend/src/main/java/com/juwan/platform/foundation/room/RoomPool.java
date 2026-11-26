@@ -48,6 +48,10 @@ public class RoomPool {
         return room;
     }
 
+    RoomContext find(String roomCode) {
+        return rooms.get(roomCode);
+    }
+
     List<RoomContext> snapshot() {
         return List.copyOf(rooms.values());
     }

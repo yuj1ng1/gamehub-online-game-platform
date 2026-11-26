@@ -7,8 +7,11 @@ import { getProfile } from './api/auth'
 import { getCurrentRoom } from './api/room'
 import BanNotice from './components/identity/BanNotice.vue'
 import AppHeader from './components/layout/AppHeader.vue'
+import FriendsDrawer from './components/social/FriendsDrawer.vue'
+import RoomInviteNotice from './components/social/RoomInviteNotice.vue'
 import { useAuthStore } from './stores/auth'
 import { useRoomStore } from './stores/room'
+import { useSocialStore } from './stores/social'
 import { useWsStore } from './stores/ws'
 import { themeOverrides } from './theme/tokens'
 import type { Termination } from './ws/wsClient'
@@ -18,8 +21,13 @@ const router = useRouter()
 const auth = useAuthStore()
 const ws = useWsStore()
 const room = useRoomStore()
+const social = useSocialStore()
 const notice = shallowRef<Termination | null>(null)
-const unsubscribe = ws.subscribe(room.apply)
+const dismissal = shallowRef<string | null>(null)
+const unsubscribe = ws.subscribe((frame) => {
+  room.apply(frame)
+  social.apply(frame)
+})
 
 watch(() => auth.token, (token) => {
   if (token) {
@@ -29,12 +37,30 @@ watch(() => auth.token, (token) => {
 
   ws.stop()
   room.reset()
+  dismissal.value = null
 }, { immediate: true })
 
 watch(() => ws.termination, (termination) => {
   if (termination && termination.token === auth.token) {
     notice.value = termination.detail
     auth.setSession(null)
+  }
+})
+
+watch(() => ws.status, (status) => {
+  if (status === 'ONLINE') {
+    void social.refreshRequests()
+    if (social.mode) {
+      void social.refreshFriends()
+    }
+  }
+})
+
+watch(() => room.exit, (exit) => {
+  if (exit?.dismissed) {
+    social.mode = null
+    dismissal.value = exit.reason
+    void router.replace({ name: 'lobby' })
   }
 })
 
@@ -57,8 +83,27 @@ async function confirmExit() {
   >
     <NGlobalStyle />
     <NMessageProvider :duration="2500" placement="top">
-      <AppHeader v-if="auth.session && route.name && !['admin', 'auth', 'room'].includes(String(route.name))" />
+      <AppHeader
+        v-if="auth.session && route.name && route.name !== 'auth' && route.name !== 'room'
+          && !route.matched.some((record) => record.name === 'admin')"
+      />
       <RouterView />
+      <template v-if="auth.role === 'USER'">
+        <FriendsDrawer />
+        <RoomInviteNotice />
+      </template>
+      <NModal
+        :show="dismissal !== null"
+        preset="card"
+        class="dialog-card"
+        title="房间已被管理员解散"
+        @update:show="dismissal = null"
+      >
+        <p>{{ dismissal }}</p>
+        <div class="dialog-actions">
+          <NButton type="primary" @click="dismissal = null">知道了</NButton>
+        </div>
+      </NModal>
     </NMessageProvider>
     <NModal
       :show="notice !== null"

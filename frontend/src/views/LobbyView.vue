@@ -53,9 +53,11 @@ const passwordOpen = computed(() => prompt.value === 'password')
 const spectateOpen = computed(() => prompt.value === 'spectate')
 let pendingList: AbortController | null = null
 let refreshTimer: number | undefined
+let catalogRefreshing = false
 
 watch([selected, stateFilter], () => void refreshRooms(true), { immediate: true })
-watch(createGame, (game) => {
+watch(createCode, () => {
+  const game = createGame.value
   if (game) {
     const name = config.value?.roomName ?? ''
     config.value = { ...defaultRoomRules(game), roomName: name }
@@ -72,6 +74,7 @@ onMounted(() => {
   refreshTimer = window.setInterval(() => {
     if (!document.hidden) {
       void refreshRooms(false)
+      void refreshCatalog(false)
     }
   }, 8000)
 })
@@ -81,15 +84,25 @@ onUnmounted(() => {
   window.clearInterval(refreshTimer)
 })
 
-async function refreshCatalog() {
-  catalogLoading.value = true
-  catalogError.value = ''
+async function refreshCatalog(showLoading = true) {
+  if (catalogRefreshing) {
+    return
+  }
+  catalogRefreshing = true
+  if (showLoading) {
+    catalogLoading.value = true
+    catalogError.value = ''
+  }
   try {
     games.value = await listGames()
+    catalogError.value = ''
   } catch (error) {
-    catalogError.value = errorMessage(error)
+    if (showLoading || !games.value.length) {
+      catalogError.value = errorMessage(error)
+    }
   } finally {
     catalogLoading.value = false
+    catalogRefreshing = false
   }
 }
 
@@ -140,6 +153,10 @@ function openCreate() {
 
 async function submitCreation() {
   if (!createGame.value || !config.value || creating.value) {
+    return
+  }
+  if (createGame.value.status === 'MAINTENANCE') {
+    createError.value = createGame.value.maintenanceMsg
     return
   }
   createError.value = ''
@@ -264,7 +281,7 @@ function roomAction(row: RoomSummary) {
       @select="selected = selected === $event ? null : $event"
     />
     <p v-if="catalogError" class="field-error" role="alert">
-      {{ catalogError }} <NButton text @click="refreshCatalog">重试目录</NButton>
+      {{ catalogError }} <NButton text @click="refreshCatalog()">重试目录</NButton>
     </p>
     <p v-if="selectedGame?.status === 'MAINTENANCE'" class="maintenance-note">
       {{ selectedGame.maintenanceMsg }}

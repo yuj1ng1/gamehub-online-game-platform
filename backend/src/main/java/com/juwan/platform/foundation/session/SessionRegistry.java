@@ -12,8 +12,10 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /** 保存当前凭证代次，原子分配最多 200 个联机名额。 */
 @Component
@@ -26,6 +28,9 @@ public class SessionRegistry {
     // 已登记条目先持身份锁再改名额。admission 内不等待身份锁或房间锁。
     private final Object admission = new Object();
     private final ConcurrentHashMap<String, SessionEntry> entries = new ConcurrentHashMap<>();
+    private final List<ReentrantLock> accountLocks = IntStream.range(0, 128)
+            .mapToObj(index -> new ReentrantLock())
+            .toList();
     private int occupiedSlots;
 
     SessionEntry admit(ActorPrincipal principal, boolean unique) {
@@ -117,6 +122,34 @@ public class SessionRegistry {
             return action.apply(entry);
         } finally {
             entry.lock.unlock();
+        }
+    }
+
+    /** 查询账号的当前会话快照，供在线状态和定向发送使用。 */
+    public SessionEntry accountSession(long userId) {
+        SessionEntry entry = entries.get("U_" + userId);
+        return entry == null || entry.principal().expiresAt() <= clock.millis() ? null : entry;
+    }
+
+    /** 登录发证与治理使用同一账户锁，即使账号尚无会话也可串行更新。 */
+    public <T> T withAccountLifecycle(long userId, Function<SessionEntry, T> action) {
+        ReentrantLock account = accountLocks.get(Math.floorMod(userId, accountLocks.size()));
+        account.lock();
+        try {
+            SessionEntry entry = entries.get("U_" + userId);
+            if (entry == null) {
+                return action.apply(null);
+            }
+
+            // 先持账户锁，再持现有身份锁。房间锁永远在身份锁之后获取。
+            entry.lock.lock();
+            try {
+                return action.apply(isRegistered(entry) ? entry : null);
+            } finally {
+                entry.lock.unlock();
+            }
+        } finally {
+            account.unlock();
         }
     }
 

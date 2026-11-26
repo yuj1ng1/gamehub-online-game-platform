@@ -24,7 +24,12 @@ export const useWsStore = defineStore('ws', () => {
         : null
     },
     onEnvelope(frame) {
-      if (frame.type === 'PONG' || frame.type === 'ROOM_SNAPSHOT' || frame.type === 'GAME_SNAPSHOT') {
+      if (
+        frame.type === 'PONG'
+        || frame.type === 'ROOM_SNAPSHOT'
+        || frame.type === 'GAME_SNAPSHOT'
+        || frame.type === 'SOCIAL_ROOM_INVITE'
+      ) {
         clockOffsetMs.value = frame.serverTs - Date.now()
       }
       listeners.forEach((listener) => listener(frame))

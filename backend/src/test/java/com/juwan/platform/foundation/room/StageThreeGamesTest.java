@@ -69,7 +69,11 @@ class StageThreeGamesTest {
             new MatchNumberAllocator(sequence, clock),
             new RateLimiterRegistry(clock),
             forbidden,
-            (ApplicationEventPublisher) event -> published.add((MatchSettledEvent) event),
+            (ApplicationEventPublisher) event -> {
+                if (event instanceof MatchSettledEvent settled) {
+                    published.add(settled);
+                }
+            },
             List.of(new GomokuEngine(json), new DrawGuessEngine(() -> stock, json))
     );
     private final SessionRegistry sessions = new SessionRegistry(clock);

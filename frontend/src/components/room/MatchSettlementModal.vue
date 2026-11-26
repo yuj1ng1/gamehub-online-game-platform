@@ -1,29 +1,31 @@
 <script setup lang="ts">
-import { ArrowLeft, ChartNoAxesCombined, RotateCcw } from '@lucide/vue'
+import { ArrowLeft, ChartNoAxesCombined, ImageDown, RotateCcw } from '@lucide/vue'
 import { NButton, NModal } from 'naive-ui'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
+import type { SharePoster } from '../../composables/useShareCardPoster'
 import PaceCompareModal from '../../games/minesweeper/PaceCompareModal.vue'
 import { factionLabels } from '../../games/undercover/undercoverLabels'
-import type { MatchOutcome, MatchSettled, MatchStanding, UndercoverFaction } from '../../ws/gameProtocol'
+import { useAuthStore } from '../../stores/auth'
+import { formatRaceTime, outcomeLabels } from '../../theme/resultLabels'
+import type { MatchSettled, MatchStanding, UndercoverFaction } from '../../ws/gameProtocol'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
+import SharePosterPreviewModal from '../share-card/SharePosterPreviewModal.vue'
 
 const props = defineProps<{
   settled: MatchSettled
   actorId: string
+  roomCode: string
   host: boolean
   disabled: boolean
 }>()
 const show = defineModel<boolean>('show', { required: true })
 defineEmits<{ playAgain: []; leave: [] }>()
 const showPace = ref(false)
-
-const outcomeLabels: Record<MatchOutcome, string> = {
-  WIN: '获胜',
-  LOSE: '惜败',
-  DRAW: '平局',
-  DNF: '无成绩',
-}
+const auth = useAuthStore()
+const poster = shallowRef<SharePoster | null>(null)
+const myStanding = computed(() => props.settled.standings.find((player) => player.actorId === props.actorId))
+const canShare = computed(() => auth.role === 'USER' && props.settled.isValidMatch && myStanding.value != null)
 const won = computed(() => props.settled.outcomeByActor[props.actorId])
 const status = computed(() => {
   if (!props.settled.isValidMatch) {
@@ -77,7 +79,33 @@ function metric(player: MatchStanding) {
     case 'UNDERCOVER':
       return factionLabels[player.inGameRole as UndercoverFaction] ?? '—'
     case 'MINESWEEPER':
-      return player.durationScoreMs == null ? '未完赛' : (player.durationScoreMs / 1000).toFixed(3) + ' s'
+      return player.durationScoreMs == null ? '未完赛' : formatRaceTime(player.durationScoreMs)
+  }
+}
+
+function makePoster() {
+  const me = myStanding.value
+  if (!me) {
+    return
+  }
+  poster.value = {
+    type: 'match',
+    nickname: me.nickname,
+    avatarCode: me.avatarCode,
+    gameCode: props.settled.gameCode,
+    roomCode: props.roomCode,
+    matchNo: props.settled.matchNo,
+    outcome: me.outcome,
+    score: me.scoreValue,
+    durationMs: me.durationScoreMs,
+    actualMs: me.actualFinishMs,
+    mineHits: me.mineHits,
+    players: props.settled.standings.map((player) => ({
+      nickname: player.nickname,
+      guest: player.platformRole === 'GUEST',
+      rankNo: player.rankNo,
+      outcome: player.outcome,
+    })),
   }
 }
 </script>
@@ -141,6 +169,10 @@ function metric(player: MatchStanding) {
     </NButton>
     <p v-if="host && settled.gameCode === 'GOMOKU'" class="steps">原席续局将自动互换黑白棋。</p>
     <div class="dialog-actions">
+      <NButton v-if="canShare" secondary type="primary" @click="makePoster">
+        <template #icon><ImageDown :size="16" aria-hidden="true" /></template>
+        战绩分享海报
+      </NButton>
       <NButton secondary :disabled="disabled" @click="$emit('leave')">
         <template #icon><ArrowLeft :size="16" aria-hidden="true" /></template>
         返回大厅
@@ -151,6 +183,7 @@ function metric(player: MatchStanding) {
       </NButton>
     </div>
   </NModal>
+  <SharePosterPreviewModal v-if="poster" v-model="poster" />
 </template>
 
 <style scoped>

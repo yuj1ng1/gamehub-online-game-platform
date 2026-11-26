@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.List;
 
-/** 有效对局的不可变结算事件，由后续阶段的异步监听器消费。 */
+/** 有效对局的不可变结算事件，在房间锁内提交给异步监听器。 */
 public record MatchSettledEvent(
         String roomCode,
         GameCode gameCode,

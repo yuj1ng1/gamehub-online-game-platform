@@ -47,7 +47,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/ProfileStatsView.vue'),
     meta: {
       title: '个人中心',
-      roles: ['USER', 'ADMIN'],
+      roles: ['USER'],
     },
   },
   {
@@ -60,13 +60,46 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
-    path: '/admin/:section(.*)*',
+    path: '/admin',
     name: 'admin',
     component: () => import('../views/admin/AdminLayout.vue'),
+    redirect: { name: 'admin-words' },
     meta: {
       title: '管理后台',
       roles: ['ADMIN'],
     },
+    children: [
+      {
+        path: 'words',
+        name: 'admin-words',
+        component: () => import('../views/admin/WordsManage.vue'),
+        meta: { title: '词库管理' },
+      },
+      {
+        path: 'games',
+        name: 'admin-games',
+        component: () => import('../views/admin/GamesManage.vue'),
+        meta: { title: '游戏目录' },
+      },
+      {
+        path: 'rooms',
+        name: 'admin-rooms',
+        component: () => import('../views/admin/RoomsMonitor.vue'),
+        meta: { title: '活跃房间' },
+      },
+      {
+        path: 'users',
+        name: 'admin-users',
+        component: () => import('../views/admin/UsersManage.vue'),
+        meta: { title: '用户治理' },
+      },
+      {
+        path: 'audit-logs',
+        name: 'admin-audit-logs',
+        component: () => import('../views/admin/AuditLogs.vue'),
+        meta: { title: '审计日志' },
+      },
+    ],
   },
 ]
 

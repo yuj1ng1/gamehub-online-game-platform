@@ -23,6 +23,8 @@ public final class RoomContext {
     final String roomCode;
     final UUID roomInstanceId = UUID.randomUUID();
     final GameCode gameCode;
+    final String gameName;
+    final long createdAtTs;
     final int minPlayers;
     final int playerLimit;
     private final byte[] passwordDigest;
@@ -52,6 +54,8 @@ public final class RoomContext {
     ) {
         this.roomCode = roomCode;
         gameCode = game.gameCode();
+        gameName = game.gameName();
+        createdAtTs = now;
         minPlayers = game.minPlayers();
         playerLimit = game.maxPlayers();
         passwordDigest = privatePassword == null ? null : digestPassword(privatePassword);

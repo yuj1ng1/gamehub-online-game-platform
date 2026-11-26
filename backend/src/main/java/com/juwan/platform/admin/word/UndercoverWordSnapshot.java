@@ -37,7 +37,8 @@ public final class UndercoverWordSnapshot implements WordSnapshotProvider, Appli
         }
     }
 
-    private void refresh() {
+    /** 定时与治理刷新串行读取，避免旧查询晚返回时覆盖新快照。 */
+    synchronized void refresh() {
         enabled = mapper.selectList(Wrappers.lambdaQuery(WordUndercoverPair.class)
                         .select(WordUndercoverPair::getWordA, WordUndercoverPair::getWordB)
                         .eq(WordUndercoverPair::isEnabled, true))

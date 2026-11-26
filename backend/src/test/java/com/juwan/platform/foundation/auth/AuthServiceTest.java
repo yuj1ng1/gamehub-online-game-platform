@@ -86,6 +86,7 @@ class AuthServiceTest {
     void 封禁期登录返回2003及原因与解封时间() {
         SysUser banned = bannedUntil(now.plusHours(1));
         when(users.selectOne(any())).thenReturn(banned);
+        when(users.selectById(1L)).thenReturn(banned);
 
         assertThatExceptionOfType(BizException.class)
                 .isThrownBy(() -> auth.login(INPUT, LOGIN_IP))
@@ -101,6 +102,7 @@ class AuthServiceTest {
     void 封禁截止时使用原状态和截止时间条件自动恢复后签发凭证() {
         SysUser expired = bannedUntil(now);
         when(users.selectOne(any())).thenReturn(expired);
+        when(users.selectById(1L)).thenReturn(expired);
         when(users.update(any())).thenReturn(1);
 
         AuthService.Login login = auth.login(INPUT, LOGIN_IP);
@@ -125,7 +127,7 @@ class AuthServiceTest {
         SysUser renewed = bannedUntil(now.plusHours(2));
         when(users.selectOne(any())).thenReturn(expired);
         when(users.update(any())).thenReturn(0);
-        when(users.selectById(1L)).thenReturn(renewed);
+        when(users.selectById(1L)).thenReturn(expired, renewed);
 
         assertThatExceptionOfType(BizException.class)
                 .isThrownBy(() -> auth.login(INPUT, LOGIN_IP))
@@ -140,6 +142,7 @@ class AuthServiceTest {
     void 已登录账号命中封禁后撤销旧凭证且解封不恢复旧代次() {
         SysUser user = player();
         when(users.selectOne(any())).thenReturn(user);
+        when(users.selectById(1L)).thenReturn(user);
         AuthService.Login login = auth.login(INPUT, LOGIN_IP);
         when(users.selectById(1L)).thenReturn(bannedUntil(now.plusHours(1)), user);
 

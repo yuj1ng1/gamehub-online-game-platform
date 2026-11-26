@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -161,8 +162,128 @@ public class RoomService {
                 session,
                 password,
                 clientIp,
-                spectator
+                spectator,
+                false
         ));
+    }
+
+    /** 在房间锁内核对发起席位并签发邀约，使房间销毁可以完整作废该实例的令牌。 */
+    public void offerInvite(SessionEntry sender, Consumer<InviteRoom> issue) {
+        RoomContext room = sender.room();
+        if (room == null) {
+            throw new BizException(ErrorCode.ROOM_STATE_INVALID, "请先入座");
+        }
+
+        locked(room, () -> {
+            Member member = findMember(room, sender);
+            if (member == null || member.seatNo < 0 || !room.state.isWaiting()) {
+                throw new BizException(ErrorCode.ROOM_STATE_INVALID, "只能在等待开局的房间邀请好友");
+            }
+            if (room.seats.size() >= room.maxPlayers) {
+                throw new BizException(ErrorCode.ROOM_SEAT_FULL);
+            }
+            issue.accept(new InviteRoom(
+                    room.roomCode,
+                    room.roomInstanceId,
+                    room.gameCode,
+                    room.gameName
+            ));
+            return null;
+        });
+    }
+
+    /** 调用方持目标身份锁，令牌校验、免密入座和消费与房间销毁使用同一把锁。 */
+    public Admission acceptInvite(
+            SessionEntry target,
+            InviteRoom invite,
+            long senderId,
+            Runnable validate,
+            Runnable consume
+    ) {
+        RoomContext room = pool.find(invite.roomCode());
+        if (room == null || !room.roomInstanceId.equals(invite.roomInstanceId())) {
+            throw new BizException(ErrorCode.INVITE_INVALID_OR_EXPIRED);
+        }
+        requireNoOtherRoom(target, null);
+
+        return locked(room, () -> {
+            boolean senderSeated = room.seats.values().stream().anyMatch(member ->
+                    member.principal().role() == Role.USER
+                            && Objects.equals(member.principal().userId(), senderId));
+            if (room.state == RoomState.DESTROYED || !senderSeated) {
+                throw new BizException(ErrorCode.INVITE_INVALID_OR_EXPIRED);
+            }
+            validate.run();
+            Admission admission = admit(
+                    room,
+                    target,
+                    null,
+                    null,
+                    false,
+                    true
+            );
+            consume.run();
+            return admission;
+        });
+    }
+
+    /** 合并当前连接与实例房态，允许观战和结算中的好友显示当前游戏。 */
+    public AccountPresence accountPresence(SessionEntry session) {
+        if (session == null || session.onlineConnection() == null) {
+            return AccountPresence.OFFLINE;
+        }
+        RoomContext room = session.room();
+        if (room == null) {
+            return AccountPresence.LOBBY;
+        }
+        return locked(room, () -> {
+            if (session.onlineConnection() == null) {
+                return AccountPresence.OFFLINE;
+            }
+            Member member = findMember(room, session);
+            if (member == null) {
+                return AccountPresence.LOBBY;
+            }
+            PresenceState state = room.state.isWaiting() ? PresenceState.ROOM_WAITING : PresenceState.IN_GAME;
+            return new AccountPresence(
+                    state,
+                    room.gameCode,
+                    room.gameName,
+                    room.gameCode == GameCode.UNDERCOVER && room.state == RoomState.PLAYING && member.seatNo >= 0
+            );
+        });
+    }
+
+    /** 治理端读取全部实例的公开运行摘要，包括私有房，避免暴露密码或局内状态。 */
+    public List<AdminRoom> activeRooms() {
+        return pool.snapshot().stream()
+                .map(room -> locked(room, () -> room.state == RoomState.DESTROYED ? null : adminRoom(room)))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(AdminRoom::roomCode))
+                .toList();
+    }
+
+    /** 审计追加成功后，在同一把实例锁内驱散成员，销毁路径不会触发引擎判离结算。 */
+    public void dismiss(
+            String roomCode,
+            UUID expectedInstance,
+            String reason,
+            Consumer<AdminRoom> audit
+    ) {
+        RoomContext room = pool.require(roomCode);
+        locked(room, () -> {
+            if (room.state == RoomState.DESTROYED
+                    || (expectedInstance != null && !expectedInstance.equals(room.roomInstanceId))) {
+                throw new BizException(ErrorCode.ROOM_NOT_FOUND, "原房间实例已关闭，请刷新房间列表");
+            }
+            audit.accept(adminRoom(room));
+            destroy(
+                    room,
+                    "ROOM_FORCE_DISMISSED",
+                    reason
+            );
+            return null;
+        });
     }
 
     public Current current(SessionEntry session) {
@@ -371,7 +492,11 @@ public class RoomService {
             if (room.state != RoomState.PLAYING
                     && room.state != RoomState.DESTROYED
                     && now - room.lastActionTs >= IDLE_MS) {
-                destroy(room, "IDLE_TIMEOUT");
+                destroy(
+                        room,
+                        "ROOM_CLOSED",
+                        "IDLE_TIMEOUT"
+                );
             }
         } finally {
             room.lock.unlock();
@@ -404,12 +529,30 @@ public class RoomService {
         );
     }
 
+    private AdminRoom adminRoom(RoomContext room) {
+        return new AdminRoom(
+                room.roomCode,
+                room.roomInstanceId,
+                room.roomName,
+                room.gameCode,
+                room.gameName,
+                room.state,
+                room.seats.values().stream()
+                        .sorted(Comparator.comparingInt(member -> member.seatNo))
+                        .map(member -> member.principal().nickname())
+                        .toList(),
+                room.spectators.size(),
+                Math.max(0, (clock.millis() - room.createdAtTs) / 1000)
+        );
+    }
+
     private Admission admit(
             RoomContext room,
             SessionEntry session,
             String password,
             String clientIp,
-            boolean spectator
+            boolean spectator,
+            boolean invited
     ) {
         if (room.state == RoomState.DESTROYED) {
             throw new BizException(ErrorCode.ROOM_NOT_FOUND);
@@ -424,12 +567,14 @@ public class RoomService {
             throw new BizException(ErrorCode.ROOM_STATE_INVALID, "请先退出在座席位");
         }
 
-        checkPassword(
-                room,
-                actorId,
-                clientIp,
-                password
-        );
+        if (!invited) {
+            checkPassword(
+                    room,
+                    actorId,
+                    clientIp,
+                    password
+            );
+        }
         int seatNo = -1;
         if (spectator) {
             if (!canSpectate(room)) {
@@ -1082,7 +1227,11 @@ public class RoomService {
             detach(room, member);
             room.lastActionTs = now;
             if (room.seats.isEmpty()) {
-                destroy(room, "EMPTY_SEATS");
+                destroy(
+                        room,
+                        "ROOM_CLOSED",
+                        "EMPTY_SEATS"
+                );
             } else {
                 assignHost(room, reason.name());
                 RoomStateMachine.recalculateReady(room);
@@ -1106,11 +1255,15 @@ public class RoomService {
         }
     }
 
-    private void destroy(RoomContext room, String reason) {
+    private void destroy(
+            RoomContext room,
+            String eventType,
+            String reason
+    ) {
         RoomStateMachine.transition(room, RoomState.DESTROYED);
         notifications.broadcast(
                 room,
-                "ROOM_CLOSED",
+                eventType,
                 Map.of(
                         "reason", reason,
                         "roomInstanceId", room.roomInstanceId
@@ -1122,6 +1275,8 @@ public class RoomService {
         room.seats.clear();
         room.spectators.clear();
         room.gameState = null;
+        // 同步作废邀约后才回收房间码，旧实例的令牌不能进入同码新房。
+        events.publishEvent(new RoomDestroyedEvent(room.roomInstanceId));
         pool.retire(room, () -> timers.cancelRoom(room));
     }
 
@@ -1310,6 +1465,57 @@ public class RoomService {
     }
 
     /** 大厅只展示可入座或开放观战的公开房间摘要。 */
+    /** 邀约只使用房间公开展示字段和不可复用的实例 ID。 */
+    public record InviteRoom(
+            String roomCode,
+            UUID roomInstanceId,
+            GameCode gameCode,
+            String gameName
+    ) {
+    }
+
+    /** 好友与用户治理共用的实时在线状态。 */
+    public enum PresenceState {
+        OFFLINE,
+        LOBBY_IDLE,
+        ROOM_WAITING,
+        IN_GAME
+    }
+
+    public record AccountPresence(
+            PresenceState onlineState,
+            GameCode gameCode,
+            String gameName,
+            boolean playingUndercover
+    ) {
+        private static final AccountPresence OFFLINE = new AccountPresence(
+                PresenceState.OFFLINE,
+                null,
+                null,
+                false
+        );
+        private static final AccountPresence LOBBY = new AccountPresence(
+                PresenceState.LOBBY_IDLE,
+                null,
+                null,
+                false
+        );
+    }
+
+    /** 审计与后台房间监控使用的实例摘要。 */
+    public record AdminRoom(
+            String roomCode,
+            UUID roomInstanceId,
+            String roomName,
+            GameCode gameCode,
+            String gameName,
+            RoomState state,
+            List<String> seatedNicknames,
+            int spectatorCount,
+            long aliveSeconds
+    ) {
+    }
+
     public record Summary(
             String roomCode,
             GameCode gameCode,
