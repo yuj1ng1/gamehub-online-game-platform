@@ -211,8 +211,21 @@ function invite(id: number) {
             <div v-for="request in social.requests" :key="request.requestId" class="friend-row">
               <PlayerAvatar :code="request.fromAvatarCode" :size="36" />
               <strong class="friend-copy">{{ request.fromNickname }}</strong>
-              <NButton size="small" quaternary :disabled="busy" @click="decide(request.requestId, 'REJECT')">拒绝</NButton>
-              <NButton size="small" secondary type="primary" :disabled="busy" @click="decide(request.requestId, 'ACCEPT')">
+              <NButton
+                size="small"
+                quaternary
+                :disabled="busy"
+                @click="decide(request.requestId, 'REJECT')"
+              >
+                拒绝
+              </NButton>
+              <NButton
+                size="small"
+                secondary
+                type="primary"
+                :disabled="busy"
+                @click="decide(request.requestId, 'ACCEPT')"
+              >
                 同意
               </NButton>
             </div>

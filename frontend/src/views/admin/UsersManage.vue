@@ -110,7 +110,10 @@ async function submit() {
             <td>
               <div class="account-name">
                 <PlayerAvatar :code="account.avatarCode" :size="32" />
-                <div><strong>{{ account.nickname }}</strong><small>{{ account.username }} · {{ account.userId }}</small></div>
+                <div>
+                  <strong>{{ account.nickname }}</strong>
+                  <small>{{ account.username }} · {{ account.userId }}</small>
+                </div>
               </div>
             </td>
             <td>{{ account.role === 'USER' ? '正式玩家' : '管理员' }}</td>
@@ -123,10 +126,14 @@ async function submit() {
                 禁言 · {{ formatBusinessTime(account.muteUntil) }}
               </small>
             </td>
-            <td>{{ presenceLabels[account.onlineState] }}<small v-if="account.gameName">{{ account.gameName }}</small></td>
+            <td>
+              {{ presenceLabels[account.onlineState] }}
+              <small v-if="account.gameName">{{ account.gameName }}</small>
+            </td>
             <td class="tabular-numbers">{{ account.totalMatches }}</td>
             <td>
-              <div class="admin-actions">
+              <span v-if="account.role === 'ADMIN'">受保护</span>
+              <div v-else class="admin-actions">
                 <NButton secondary size="small" @click="choose(account, 'mute')">
                   <template #icon><VolumeX :size="14" aria-hidden="true" /></template>禁言
                 </NButton>
@@ -163,7 +170,11 @@ async function submit() {
           <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </label>
-      <p v-if="target.action === 'mute' && target.account.playingUndercover && duration !== 'NONE'" class="warning" role="alert">
+      <p
+        v-if="target.action === 'mute' && target.account.playingUndercover && duration !== 'NONE'"
+        class="warning"
+        role="alert"
+      >
         确认禁言将立即把该玩家从当前卧底局判离移出。
       </p>
       <p v-if="target.action === 'ban'" class="warning" role="status">封禁将立即踢下线并撤销原登录凭证。</p>

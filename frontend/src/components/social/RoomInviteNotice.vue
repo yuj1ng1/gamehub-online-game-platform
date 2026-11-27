@@ -15,7 +15,11 @@ const toast = useMessage()
 const social = useSocialStore()
 const { serverNow } = useServerCountdown()
 const invite = computed(() => social.invites.find((item) => item.expiresAt > serverNow.value))
-const seconds = computed(() => Math.min(30, Math.ceil(((invite.value?.expiresAt ?? serverNow.value) - serverNow.value) / 1000)))
+const seconds = computed(() => {
+  const now = serverNow.value
+  const remainingMs = (invite.value?.expiresAt ?? now) - now
+  return Math.min(30, Math.ceil(remainingMs / 1000))
+})
 const accepting = ref(false)
 
 watch(serverNow, (now) => {

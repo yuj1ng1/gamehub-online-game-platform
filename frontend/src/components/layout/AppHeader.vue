@@ -20,7 +20,7 @@ const links = computed(() => {
     { key: '/', label: '游戏大厅' },
     { key: '/leaderboards', label: '排行榜' },
   ]
-  if (auth.role === 'USER') {
+  if (auth.role === 'USER' || auth.role === 'ADMIN') {
     options.push({ key: '/profile', label: '个人中心' })
   }
   if (auth.role === 'ADMIN') {

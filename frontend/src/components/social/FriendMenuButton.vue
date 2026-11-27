@@ -38,8 +38,8 @@ function open() {
 .friend-menu-button {
   position: relative;
   flex: none;
-  width: 36px;
-  min-height: 36px;
+  width: 44px;
+  min-height: 44px;
 }
 
 .request-indicator {

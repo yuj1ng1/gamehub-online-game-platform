@@ -67,8 +67,8 @@ export interface Leaderboard {
   remaining?: number
 }
 
-export function getStats() {
-  return requestData<PersonalStats>({ url: '/stats/me' })
+export function getStats(signal?: AbortSignal) {
+  return requestData<PersonalStats>({ url: '/stats/me', signal })
 }
 
 export function getLeaderboard(boardType: BoardType, signal?: AbortSignal) {

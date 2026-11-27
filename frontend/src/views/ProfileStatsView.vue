@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ImageDown, KeyRound, UserRound } from '@lucide/vue'
 import { NButton, NModal, NSkeleton, useMessage } from 'naive-ui'
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 
 import { changePassword, getProfile, updateProfile } from '../api/auth'
 import type { Profile } from '../api/auth'
@@ -18,6 +18,7 @@ import { formatBusinessTime, formatRaceTime, outcomeLabels } from '../theme/resu
 
 const auth = useAuthStore()
 const toast = useMessage()
+const isPlayer = computed(() => auth.role === 'USER')
 const profile = shallowRef<Profile | null>(null)
 const stats = shallowRef<PersonalStats | null>(null)
 const poster = shallowRef<SharePoster | null>(null)
@@ -32,6 +33,7 @@ const passwordOpen = ref(false)
 const profileError = ref('')
 const statsError = ref('')
 const passwordError = ref('')
+let statsRequest: AbortController | null = null
 const muted = computed(() => {
   const until = profile.value?.muteUntil
   return until && new Date(until + '+08:00').getTime() > Date.now()
@@ -41,7 +43,27 @@ const muted = computed(() => {
 
 onMounted(() => {
   void loadProfile()
-  void loadStats()
+  if (isPlayer.value) {
+    void loadStats()
+  }
+})
+
+watch(
+  () => isPlayer.value ? auth.token : null,
+  (token) => {
+    // 会话切换时同步取消旧请求，避免请求带上新身份的凭证。
+    statsRequest?.abort()
+    stats.value = null
+    poster.value = null
+    if (token) {
+      void loadStats()
+    }
+  },
+  { flush: 'sync' },
+)
+
+onBeforeUnmount(() => {
+  statsRequest?.abort()
 })
 
 watch(passwordOpen, (open) => {
@@ -67,14 +89,29 @@ async function loadProfile() {
 }
 
 async function loadStats() {
+  if (!isPlayer.value) {
+    return
+  }
+
+  statsRequest?.abort()
+  const request = new AbortController()
+  statsRequest = request
   statsLoading.value = true
   statsError.value = ''
   try {
-    stats.value = await getStats()
+    const result = await getStats(request.signal)
+    if (!request.signal.aborted) {
+      stats.value = result
+    }
   } catch (error) {
-    statsError.value = errorMessage(error)
+    if (!request.signal.aborted) {
+      statsError.value = errorMessage(error)
+    }
   } finally {
-    statsLoading.value = false
+    if (statsRequest === request) {
+      statsRequest = null
+      statsLoading.value = false
+    }
   }
 }
 
@@ -194,7 +231,7 @@ function matchMetric(match: RecentMatch) {
       </form>
     </section>
 
-    <section aria-labelledby="career-heading">
+    <section v-if="isPlayer" aria-labelledby="career-heading">
       <div class="section-heading">
         <h2 id="career-heading">生涯统计</h2>
         <NButton v-if="stats && profile" secondary type="primary" @click="careerPoster">
@@ -229,7 +266,7 @@ function matchMetric(match: RecentMatch) {
       </div>
     </section>
 
-    <section v-if="stats" class="panel history" aria-labelledby="history-heading">
+    <section v-if="isPlayer && stats" class="panel history" aria-labelledby="history-heading">
       <div class="section-heading">
         <h2 id="history-heading">最近 50 场对局</h2>
         <NButton quaternary size="small" :loading="statsLoading" @click="loadStats">刷新</NButton>
@@ -319,7 +356,7 @@ function matchMetric(match: RecentMatch) {
       </div>
     </form>
   </NModal>
-  <SharePosterPreviewModal v-if="poster" v-model="poster" />
+  <SharePosterPreviewModal v-if="isPlayer && poster" v-model="poster" />
 </template>
 
 <style scoped>

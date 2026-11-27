@@ -30,6 +30,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /** 管理账号状态，事务提交后在同一身份锁内更新禁言或撤销连接。 */
@@ -120,6 +121,7 @@ public class AdminUserService {
         sessions.withAccountLifecycle(userId, entry -> {
             transaction.executeWithoutResult(status -> {
                 SysUser before = requireUser(userId);
+                requireModeratableUser(before, adminId);
                 users.update(Wrappers.lambdaUpdate(SysUser.class)
                         .eq(SysUser::getId, userId)
                         .set(SysUser::getMuteUntil, until));
@@ -178,6 +180,9 @@ public class AdminUserService {
         sessions.withAccountLifecycle(userId, entry -> {
             transaction.executeWithoutResult(status -> {
                 SysUser before = requireUser(userId);
+                if (ban != null) {
+                    requireModeratableUser(before, adminId);
+                }
                 users.update(Wrappers.lambdaUpdate(SysUser.class)
                         .eq(SysUser::getId, userId)
                         .set(SysUser::getStatus, next)
@@ -203,6 +208,13 @@ public class AdminUserService {
             }
             return null;
         });
+    }
+
+    private void requireModeratableUser(SysUser user, long adminId) {
+        // 防止单管理员误封自己后失去后台访问权限。
+        if (user.getRole() == Role.ADMIN || Objects.equals(user.getId(), adminId)) {
+            throw new BizException(ErrorCode.ADMIN_CONFLICT, "不能对管理员账号执行禁言或封禁");
+        }
     }
 
     private SysUser requireUser(long id) {

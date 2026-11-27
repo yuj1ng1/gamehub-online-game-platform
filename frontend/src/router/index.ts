@@ -47,7 +47,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/ProfileStatsView.vue'),
     meta: {
       title: '个人中心',
-      roles: ['USER'],
+      roles: ['USER', 'ADMIN'],
     },
   },
   {

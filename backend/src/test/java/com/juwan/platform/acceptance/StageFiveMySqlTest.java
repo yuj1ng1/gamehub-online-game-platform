@@ -325,7 +325,9 @@ class StageFiveMySqlTest {
         }
         data(login(admin).send(POST, "/admin/leaderboards/refresh", null));
         JsonNode refreshed = data(viewer.get("/leaderboards/DRAW_GUESS"));
-        assertThat(refreshed.path("entries").size()).isEqualTo(50);
+        assertThat(stream(refreshed.path("entries")).map(row -> row.path("userId").asLong()).toList())
+                .hasSize(50)
+                .doesNotContain(b.id());
         assertThat(refreshed.path("myRank").asLong()).isGreaterThan(50L);
         assertThat(refreshed.path("myMetric").asLong()).isEqualTo(baseScore);
     }
@@ -476,6 +478,41 @@ class StageFiveMySqlTest {
                 .contains("WORD_CHANGE", "GAME_TOGGLE", "ROOM_FORCE_DISMISS", "USER_MUTE", "USER_BAN", "USER_UNBAN");
         assertThat(admin.send(DELETE, "/admin/audit-logs/" + logs.get(0).path("id").asLong(), null)
                 .getStatusCode().is2xxSuccessful()).isFalse();
+    }
+
+    @Test
+    void 管理员本人和其他管理员不能被禁言或封禁() {
+        Actor admin = login(account(Role.ADMIN));
+        Actor other = login(account(Role.ADMIN));
+        Map<String, String> moderation = Map.of("durationType", "24H", "reason", "管理员保护验收");
+
+        for (Actor target : List.of(admin, other)) {
+            String route = "/admin/users/" + target.id;
+            for (String action : List.of("mute", "ban")) {
+                var response = admin.send(POST, route + "/" + action, moderation);
+                expect(response, 409, 7001);
+                assertThat(response.getBody().path("message").asText())
+                        .isEqualTo("不能对管理员账号执行禁言或封禁");
+            }
+
+            assertThat(db.queryForMap("""
+                    SELECT status, mute_until, ban_until, ban_reason FROM sys_user WHERE id = ?
+                    """, target.id))
+                    .containsEntry("status", "NORMAL")
+                    .containsEntry("mute_until", null)
+                    .containsEntry("ban_until", null)
+                    .containsEntry("ban_reason", null);
+            assertThat(db.queryForObject(
+                    """
+                    SELECT COUNT(*) FROM admin_audit_log
+                    WHERE target_type = 'USER' AND target_id = ? AND action_type IN ('USER_MUTE', 'USER_BAN')
+                    """,
+                    Long.class,
+                    Long.toString(target.id)
+            )).isZero();
+            assertThat(data(target.get("/users/me")).path("userId").asLong()).isEqualTo(target.id);
+            assertThat(data(target.get("/admin/rooms")).path("rooms").isArray()).isTrue();
+        }
     }
 
     private void verifyWords(Actor admin) {

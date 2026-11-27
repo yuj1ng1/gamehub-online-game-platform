@@ -41,7 +41,8 @@ public interface LeaderboardMapper {
         }
 
         public static String personal(@Param("board") BoardType board) {
-            return "SELECT * FROM (" + ranked(board) + ") ranked WHERE user_id = #{userId}";
+            return "SELECT rank_no, user_id, nickname, avatar_code, valid_matches, win_matches, metric FROM ("
+                    + ranked(board) + ") ranked WHERE user_id = #{userId}";
         }
 
         private static String ranked(BoardType board) {

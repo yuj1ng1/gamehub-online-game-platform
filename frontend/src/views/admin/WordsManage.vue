@@ -216,10 +216,19 @@ function title(row: ManagedWord) {
         <input v-model="form.wordText" class="form-control" maxlength="16" required />
       </label>
       <template v-else>
-        <label class="field-block">词语 A<input v-model="form.wordA" class="form-control" maxlength="16" required /></label>
-        <label class="field-block">词语 B<input v-model="form.wordB" class="form-control" maxlength="16" required /></label>
+        <label class="field-block">
+          词语 A
+          <input v-model="form.wordA" class="form-control" maxlength="16" required />
+        </label>
+        <label class="field-block">
+          词语 B
+          <input v-model="form.wordB" class="form-control" maxlength="16" required />
+        </label>
       </template>
-      <label class="field-block">分类<input v-model="form.category" class="form-control" maxlength="16" required /></label>
+      <label class="field-block">
+        分类
+        <input v-model="form.category" class="form-control" maxlength="16" required />
+      </label>
       <label><input v-model="form.enabled" type="checkbox" /> 启用</label>
       <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
       <div class="dialog-actions">
