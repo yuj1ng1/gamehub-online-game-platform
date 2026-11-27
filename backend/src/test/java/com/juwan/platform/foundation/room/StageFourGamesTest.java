@@ -794,6 +794,105 @@ class StageFourGamesTest {
         assertThat(game.viewer().count("MATCH_SETTLED")).isEqualTo(1);
     }
 
+    @Test
+    void 扫雷对局中途观战进入与三百毫秒进度刷新交错时同步快照正常且严格脱敏() {
+        Game game = mines(2);
+        long startedAt = clock.now;
+        game.start();
+        Client alpha = game.player(0);
+        Client beta = game.player(1);
+
+        // 先翻开数字格消耗首击保护并触发首次立即广播，随后在 300ms 窗口内踩雷产生待刷新进度与冻结态。
+        reveal(
+                alpha,
+                4,
+                1
+        );
+        timers.advanceBy(100);
+        reveal(
+                alpha,
+                1,
+                0
+        );
+        long expectedFreezeUntil = clock.now + 3_000;
+        timers.advanceBy(50);
+
+        Client lateViewer = new Client();
+        lateViewer.join(game.roomCode(), true);
+
+        JsonNode initialRoomFrame = lateViewer.frames.stream()
+                .filter(frame -> "ROOM_SNAPSHOT".equals(frame.path("type").asText()))
+                .findFirst()
+                .orElseThrow();
+        JsonNode initialGameFrame = lateViewer.frames.stream()
+                .filter(frame -> "GAME_SNAPSHOT".equals(frame.path("type").asText()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(initialRoomFrame.at("/data/state").asText()).isEqualTo("PLAYING");
+        assertThat(initialRoomFrame.at("/data/matchNo").asText()).isNotBlank();
+        assertThat(initialGameFrame.path("seq").asLong()).isGreaterThan(initialRoomFrame.path("seq").asLong());
+
+        JsonNode initialSnap = initialGameFrame.path("data");
+        assertThat(initialSnap.path("difficulty").asText()).isEqualTo("BEGINNER");
+        assertThat(initialSnap.path("rows").asInt()).isEqualTo(9);
+        assertThat(initialSnap.path("cols").asInt()).isEqualTo(9);
+        assertThat(initialSnap.path("deadlineTs").asLong()).isEqualTo(startedAt + 180_000);
+        assertThat(initialSnap.has("myBoard")).isFalse();
+        assertThat(initialSnap.toString()).doesNotContain("seed", "startX", "startY", "cells", "changedCells");
+
+        JsonNode alphaProgress = values(initialSnap.path("progress"))
+                .filter(item -> alpha.id().equals(item.path("actorId").asText()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(alphaProgress.path("revealedSafeCount").asInt()).isOne();
+        assertThat(alphaProgress.path("totalSafeCount").asInt()).isEqualTo(71);
+        assertThat(alphaProgress.path("mineHits").asInt()).isOne();
+        assertThat(alphaProgress.path("status").asText()).isEqualTo("FROZEN");
+        assertThat(alphaProgress.path("freezeUntilTs").asLong()).isEqualTo(expectedFreezeUntil);
+
+        // 推进至 300ms 窗口到期触发公开进度广播，再构造新一轮 300ms 合并窗口并与 ROOM_SYNC 穿插。
+        timers.advanceBy(150);
+        assertThat(lateViewer.countEvent("MINESWEEPER_PROGRESS")).isOne();
+
+        reveal(
+                beta,
+                5,
+                1
+        );
+        assertThat(lateViewer.countEvent("MINESWEEPER_PROGRESS")).isEqualTo(2);
+        timers.advanceBy(120);
+        click(
+                beta,
+                "TOGGLE_FLAG",
+                6,
+                0
+        );
+
+        JsonNode syncedSnap = lateViewer.sync(game.roomCode());
+        assertThat(syncedSnap.has("myBoard")).isFalse();
+        assertThat(syncedSnap.toString()).doesNotContain("seed", "startX", "startY", "cells", "changedCells");
+        JsonNode betaSynced = values(syncedSnap.path("progress"))
+                .filter(item -> beta.id().equals(item.path("actorId").asText()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(betaSynced.path("revealedSafeCount").asInt()).isOne();
+        assertThat(betaSynced.path("remainingMines").asInt()).isEqualTo(9);
+
+        timers.advanceBy(180);
+        assertThat(lateViewer.countEvent("MINESWEEPER_PROGRESS")).isEqualTo(3);
+        JsonNode flushedProgress = lateViewer.event("MINESWEEPER_PROGRESS");
+        assertThat(flushedProgress.path("actorId").asText()).isEqualTo(beta.id());
+        assertThat(flushedProgress.path("remainingMines").asInt()).isEqualTo(9);
+        assertThat(flushedProgress.toString()).doesNotContain("seed", "changedCells", "\"x\"", "\"y\"");
+
+        timers.advanceBy(expectedFreezeUntil - clock.now);
+        JsonNode thawedProgress = lateViewer.event("MINESWEEPER_PROGRESS");
+        assertThat(thawedProgress.path("actorId").asText()).isEqualTo(alpha.id());
+        assertThat(thawedProgress.path("status").asText()).isEqualTo("RACING");
+        assertThat(thawedProgress.path("freezeUntilTs").isNull()).isTrue();
+        assertThat(lateViewer.countEvent("MINESWEEPER_CELLS_CHANGED")).isZero();
+    }
+
     private Game undercover(int count, boolean blankRole) {
         ObjectNode config = json.createObjectNode().put("enableBlankRole", blankRole);
         ObjectNode fixture = config.putObject("testFixture")

@@ -97,13 +97,12 @@ async function signOut() {
 }
 
 .header-content {
-  display: flex;
-  width: min(100%, var(--page-width));
+  display: grid;
+  width: 100%;
   min-height: 56px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-inline: auto;
+  gap: var(--space-3);
   padding-inline: var(--space-6);
 }
 
@@ -117,6 +116,7 @@ nav a {
 }
 
 .brand {
+  justify-self: start;
   gap: var(--space-2);
   color: var(--color-primary);
   font-size: 17px;
@@ -129,7 +129,13 @@ nav,
   align-items: center;
 }
 
+nav {
+  justify-self: center;
+  gap: var(--space-1);
+}
+
 .account {
+  justify-self: end;
   min-width: 0;
   gap: var(--space-2);
 }
@@ -173,9 +179,22 @@ nav a.router-link-exact-active {
   display: none;
 }
 
+@media (max-width: 900px) and (min-width: 768px) {
+  nav a {
+    padding-inline: 10px;
+  }
+
+  .identity strong {
+    max-width: 84px;
+  }
+}
+
 @media (max-width: 767.98px) {
   .header-content {
+    display: flex;
     min-height: 44px;
+    justify-content: space-between;
+    gap: var(--space-2);
     padding-inline: var(--space-4);
   }
 

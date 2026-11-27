@@ -10,6 +10,7 @@ import type { CurrentRoom, GameCode, GameSummary, RoomFilter, RoomRules, RoomSum
 import GameCatalogGrid from '../components/GameCatalogGrid.vue'
 import RoomRulesFields from '../components/room/RoomRulesFields.vue'
 import { defaultRoomRules } from '../components/room/roomRuleDefaults'
+import { useRoomStore } from '../stores/room'
 import { gameVisuals, roomStateLabels } from '../theme/gameVisuals'
 
 interface Entry {
@@ -21,6 +22,7 @@ interface Entry {
 const route = useRoute()
 const router = useRouter()
 const toast = useMessage()
+const roomStore = useRoomStore()
 const games = shallowRef<GameSummary[]>([])
 const rooms = shallowRef<RoomSummary[]>([])
 const current = shallowRef<CurrentRoom | null>(null)
@@ -173,6 +175,8 @@ async function submitCreation() {
       isPrivate: privacy.value,
       roomPassword: privacy.value ? createPassword.value : undefined,
     })
+    // 路由懒加载完成前预先绑定目标房间码，确保服务端 admit 下发的首批快照不被丢弃。
+    roomStore.reset(result.roomCode)
     createOpen.value = false
     await router.push({ name: 'room', params: { roomCode: result.roomCode } })
   } catch (error) {
@@ -206,6 +210,8 @@ async function attemptEntry() {
   entryError.value = ''
   try {
     const result = await enterRoom(attempt.code, attempt.mode, attempt.password)
+    // 路由懒加载完成前预先绑定目标房间码，接住观战或入座瞬间下发的 ROOM_SNAPSHOT 与 GAME_SNAPSHOT。
+    roomStore.reset(result.roomCode)
     prompt.value = null
     entry.value = null
     await router.push({ name: 'room', params: { roomCode: result.roomCode } })

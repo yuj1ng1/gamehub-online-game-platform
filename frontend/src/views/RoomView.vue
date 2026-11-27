@@ -99,6 +99,7 @@ const leaveOpen = ref(false)
 const settlementOpen = ref(false)
 const pending = ref<string | null>(null)
 let pendingTimeout: number | undefined
+let syncRetryTimer: number | undefined
 let syncRequest: string | null = null
 let syncVersion = 0
 let settlementTimer: number | undefined
@@ -106,6 +107,7 @@ let protectionMessage: ReturnType<typeof toast.info> | undefined
 
 const interacting = computed(() => Boolean(snapshot.value && auth.token && ws.status === 'ONLINE' && !room.syncing))
 const disabled = computed(() => !interacting.value || pending.value !== null)
+const leaveDisabled = computed(() => ws.status !== 'ONLINE' || pending.value !== null)
 const reconnecting = computed(() => ws.status === 'RECONNECTING')
 const canPlay = computed(() => !disabled.value && snapshot.value?.state === 'PLAYING'
   && !!mySeat.value && !mySeat.value.eliminated)
@@ -149,6 +151,7 @@ watch([code, () => ws.status], ([roomCode, status]) => {
   } else {
     syncVersion += 1
     syncRequest = null
+    window.clearTimeout(syncRetryTimer)
     room.syncing = true
     clearPending()
   }
@@ -211,6 +214,7 @@ onUnmounted(() => {
   protectionMessage?.destroy()
   syncVersion += 1
   clearPending()
+  window.clearTimeout(syncRetryTimer)
   window.clearTimeout(settlementTimer)
   room.showChat(false)
   room.reset()
@@ -222,6 +226,7 @@ async function synchronize() {
   }
   const version = ++syncVersion
   const expected = code.value
+  window.clearTimeout(syncRetryTimer)
   loadError.value = ''
   try {
     const current = await getCurrentRoom()
@@ -235,6 +240,12 @@ async function synchronize() {
       return
     }
     syncRequest = ws.send('ROOM_SYNC', { roomCode: expected })
+    // 若极端网络下对局快照未能及时送达，自动补发一次 ROOM_SYNC 自愈。
+    syncRetryTimer = window.setTimeout(() => {
+      if (version === syncVersion && room.syncing && ws.status === 'ONLINE' && !room.exit) {
+        syncRequest = ws.send('ROOM_SYNC', { roomCode: expected })
+      }
+    }, 2500)
   } catch (error) {
     if (version === syncVersion && auth.token && !(error instanceof ApiError && error.code === 2001)) {
       loadError.value = errorMessage(error)
@@ -374,7 +385,7 @@ function returnToLobby(prefill = false) {
         type="button"
         class="icon-button back"
         :aria-label="mySeat ? '离开房间' : '退出观战'"
-        :disabled="Boolean(snapshot) && disabled"
+        :disabled="Boolean(snapshot) && leaveDisabled"
         @click="snapshot ? requestLeave() : returnToLobby()"
       >
         <ArrowLeft v-if="mobile" :size="21" aria-hidden="true" />
@@ -389,15 +400,15 @@ function returnToLobby(prefill = false) {
       >
         #{{ code }} <Copy :size="14" aria-hidden="true" />
       </button>
+      <span v-if="snapshot" class="state-pill" :data-state="snapshot.state">
+        {{ roomStateLabels[snapshot.state] }}
+      </span>
       <span
         v-if="phaseDeadline"
         class="countdown tabular-numbers"
         :class="{ urgent: countdown <= 10 }"
       >
         {{ countdown }}s
-      </span>
-      <span v-else-if="snapshot" class="state-pill" :data-state="snapshot.state">
-        {{ roomStateLabels[snapshot.state] }}
       </span>
       <div v-if="mobile && snapshot" class="mini-seats" aria-label="在座玩家">
         <span
@@ -422,7 +433,7 @@ function returnToLobby(prefill = false) {
         <FriendMenuButton />
         <span v-if="interacting" class="network online"><Wifi :size="16" aria-hidden="true" /> 实时连接</span>
         <span v-else class="network"><WifiOff :size="16" aria-hidden="true" /> 等待同步</span>
-        <NButton quaternary :disabled="disabled" @click="requestLeave">
+        <NButton quaternary :disabled="leaveDisabled" @click="requestLeave">
           {{ mySeat ? '离开房间' : '退出观战' }}
           <template #icon><LogOut :size="16" aria-hidden="true" /></template>
         </NButton>
@@ -443,6 +454,7 @@ function returnToLobby(prefill = false) {
     <template #stage>
       <section
         class="panel game-stage"
+        :class="{ 'gomoku-stage': Boolean(gomoku) }"
         :data-game-code="snapshot?.gameCode"
         :style="game ? { '--game-accent': game.color, '--game-surface': game.surface } : undefined"
         aria-label="游戏舞台"
@@ -500,6 +512,7 @@ function returnToLobby(prefill = false) {
           <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
           <p v-if="snapshot.state === 'WAITING'">在座玩家准备后，房主可发起开局。</p>
           <p v-else-if="snapshot.state === 'READY'">等待房主发起开局。</p>
+          <p v-else role="status">正在同步当前对局实况…</p>
         </div>
         <div v-else-if="loadError" class="stage-content" role="alert">
           <p>{{ loadError }}</p>
@@ -634,11 +647,10 @@ function returnToLobby(prefill = false) {
 
 .room-header-content {
   display: flex;
-  width: min(100%, var(--page-width));
+  width: 100%;
   min-height: 56px;
   align-items: center;
   gap: var(--space-3);
-  margin-inline: auto;
   padding: 0 var(--space-6);
 }
 
@@ -865,13 +877,44 @@ function returnToLobby(prefill = false) {
   border-radius: var(--radius-control);
 }
 
+.game-stage.gomoku-stage {
+  gap: 10px;
+  padding: 12px 18px;
+}
+
+.gomoku-stage .stage-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.gomoku-stage .stage-title p {
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gomoku-stage .stage-title h1 {
+  font-size: 16px;
+}
+
 @media (max-width: 767.98px) {
   .game-stage {
     min-height: clamp(320px, 62svh, 480px);
   }
 
+  .game-stage.gomoku-stage {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .mobile-header .state-pill {
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+
   .mobile-header .countdown {
-    font-size: 16px;
+    font-size: 15px;
   }
 }
 </style>

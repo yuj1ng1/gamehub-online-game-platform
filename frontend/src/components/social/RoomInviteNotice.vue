@@ -7,11 +7,13 @@ import { useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '../../api/http'
 import { acceptRoomInvite } from '../../api/social'
 import { useServerCountdown } from '../../composables/useServerCountdown'
+import { useRoomStore } from '../../stores/room'
 import { useSocialStore } from '../../stores/social'
 import PlayerAvatar from '../identity/PlayerAvatar.vue'
 
 const router = useRouter()
 const toast = useMessage()
+const room = useRoomStore()
 const social = useSocialStore()
 const { serverNow } = useServerCountdown()
 const invite = computed(() => social.invites.find((item) => item.expiresAt > serverNow.value))
@@ -39,6 +41,7 @@ async function accept() {
   accepting.value = true
   try {
     const admission = await acceptRoomInvite(current.inviteToken)
+    room.reset(admission.roomCode)
     social.invites = []
     social.mode = null
     await router.push({ name: 'room', params: { roomCode: admission.roomCode } })

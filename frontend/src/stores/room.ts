@@ -2,12 +2,19 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { unpackGameSnapshot } from '../ws/gameProtocol'
-import type { GameSnapshot, MatchSettled } from '../ws/gameProtocol'
+import type { GameEvent, GameSnapshot, MatchSettled } from '../ws/gameProtocol'
 import type { ChatMessage, Downstream, RoomSnapshot, Seat } from '../ws/protocol'
 import { useAuthStore } from './auth'
 import { finishMinesweeper, updateDrawGuess, updateGomoku, updateMinesweeper, updateUndercover } from './gameState'
 
 const CHAT_HISTORY_LIMIT = 100
+const PENDING_GAME_EVENT_LIMIT = 32
+
+interface BufferedGameEvent {
+  seq: number | null
+  event: GameEvent
+  serverTs: number
+}
 
 /** 房间公开快照、当前舞台快照与聊天未读状态，仅接收当前路由房间的事件。 */
 export const useRoomStore = defineStore('room', () => {
@@ -26,6 +33,8 @@ export const useRoomStore = defineStore('room', () => {
   const graceDeadlines = new Map<string, number>()
   let instanceId: string | null = null
   let lastSeq = -1
+  let gameSnapshotSeq = -1
+  let pendingGameEvents: BufferedGameEvent[] = []
 
   const chatChannel = computed<ChatMessage['channel']>(() => {
     const current = snapshot.value
@@ -45,6 +54,13 @@ export const useRoomStore = defineStore('room', () => {
   function clearGraceLimits() {
     graceDeadlines.clear()
     graceLimitSeconds.value = {}
+  }
+
+  function clearMatchTrackers() {
+    gameSnapshot.value = null
+    settlement.value = null
+    gameSnapshotSeq = -1
+    pendingGameEvents = []
   }
 
   /**
@@ -105,8 +121,7 @@ export const useRoomStore = defineStore('room', () => {
     lastSeq = -1
     snapshot.value = null
     clearGraceLimits()
-    gameSnapshot.value = null
-    settlement.value = null
+    clearMatchTrackers()
     messages.value = []
     unread.value = 0
     exit.value = null
@@ -122,8 +137,7 @@ export const useRoomStore = defineStore('room', () => {
 
   function setRoom(data: RoomSnapshot, serverTs: number) {
     if (data.matchNo !== snapshot.value?.matchNo) {
-      gameSnapshot.value = null
-      settlement.value = null
+      clearMatchTrackers()
     }
     // 先刷新席位宽限上限再更新快照，确保同步重算首帧立即读取到权威上限。
     syncGraceLimits(data.seats, serverTs)
@@ -137,6 +151,55 @@ export const useRoomStore = defineStore('room', () => {
     }
   }
 
+  function applyGameEvent(
+    current: GameSnapshot,
+    roomSnap: RoomSnapshot,
+    event: GameEvent,
+    seq: number | null,
+    serverTs: number,
+  ): GameSnapshot {
+    if (current.gameCode === 'GOMOKU') {
+      return updateGomoku(current, event)
+    }
+    if (current.gameCode === 'DRAW_GUESS') {
+      const next = updateDrawGuess(current, event)
+      if (event.eventType === 'DRAW_PLAYER_GUESSED') {
+        const { actorId, nickname, scoreGain } = event
+        addChat({
+          msgId: 'guess-' + (seq ?? serverTs),
+          channel: chatChannel.value,
+          senderActorId: actorId,
+          nickname,
+          avatarCode: roomSnap.seats.find((seat) => seat.actorId === actorId)?.avatarCode ?? '',
+          content: '猜中了答案（+' + scoreGain + ' 分）',
+          ts: serverTs,
+          system: true,
+        })
+      }
+      return next
+    }
+    if (current.gameCode === 'UNDERCOVER') {
+      const next = updateUndercover(
+        current,
+        event,
+        auth.session?.actorId,
+      )
+      if (event.eventType === 'UNDERCOVER_PLAYER_ELIMINATED') {
+        const { actorId } = event
+        if (snapshot.value) {
+          snapshot.value = {
+            ...snapshot.value,
+            seats: snapshot.value.seats.map((seat) => seat.actorId === actorId
+              ? { ...seat, eliminated: true }
+              : seat),
+          }
+        }
+      }
+      return next
+    }
+    return updateMinesweeper(current, event)
+  }
+
   function apply(frame: Downstream) {
     if (!roomCode.value || frame.roomCode !== roomCode.value || exit.value) {
       return
@@ -147,31 +210,152 @@ export const useRoomStore = defineStore('room', () => {
         instanceId = frame.data.roomInstanceId
         lastSeq = -1
         messages.value = []
-        gameSnapshot.value = null
-        settlement.value = null
         unread.value = 0
         clearGraceLimits()
+        clearMatchTrackers()
       }
       if (frame.seq !== null && frame.seq < lastSeq) {
         return
       }
-      lastSeq = frame.seq ?? lastSeq
+      if (frame.seq !== null) {
+        lastSeq = Math.max(lastSeq, frame.seq)
+      }
       setRoom(frame.data, frame.serverTs)
-      // 对局中要等同一次 ROOM_SYNC 的本人视角快照，才允许继续发指令。
-      syncing.value = frame.data.matchNo !== null
+      // 仅在当前对局尚未持有匹配 GAME_SNAPSHOT 时标记同步中，防止重同步期间广播交错将已就绪舞台锁死。
+      syncing.value = frame.data.matchNo !== null && gameSnapshot.value?.matchNo !== frame.data.matchNo
       return
     }
 
-    // 定向快照与玩法事件会让其他成员看到 seq 跳号，按单调性接收即可。
-    if (!snapshot.value || (frame.seq !== null && frame.seq <= lastSeq)) {
-      return
-    }
     if (
       frame.data &&
       typeof frame.data === 'object' &&
       'roomInstanceId' in frame.data &&
       frame.data.roomInstanceId !== instanceId
     ) {
+      return
+    }
+    if (!snapshot.value) {
+      return
+    }
+
+    if (frame.type === 'GAME_SNAPSHOT') {
+      if (frame.data.matchNo !== snapshot.value.matchNo || frame.data.gameCode !== snapshot.value.gameCode) {
+        return
+      }
+      // ROOM_SYNC 可能与 ROOM_SNAPSHOT 共用 seq，或期间穿插 300ms 扫雷进度广播提前推高 lastSeq；
+      // 首次装入本局快照时不因 lastSeq 丢弃，已有快照时仅拒绝低于 gameSnapshotSeq 的旧快照以防状态回滚。
+      if (gameSnapshot.value !== null && frame.seq !== null && frame.seq < gameSnapshotSeq) {
+        syncing.value = false
+        return
+      }
+
+      let nextGame = unpackGameSnapshot(frame.data)
+      let appliedSeq = frame.seq ?? gameSnapshotSeq
+      if (pendingGameEvents.length > 0) {
+        const buffered = pendingGameEvents
+          .filter((item) => frame.seq === null || (item.seq !== null && item.seq > frame.seq))
+          .sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
+        pendingGameEvents = []
+        for (const item of buffered) {
+          nextGame = applyGameEvent(
+            nextGame,
+            snapshot.value,
+            item.event,
+            item.seq,
+            item.serverTs,
+          )
+          if (item.seq !== null) {
+            appliedSeq = Math.max(appliedSeq, item.seq)
+          }
+        }
+      }
+
+      gameSnapshot.value = nextGame
+      gameSnapshotSeq = Math.max(gameSnapshotSeq, appliedSeq)
+      if (frame.seq !== null) {
+        lastSeq = Math.max(lastSeq, frame.seq, appliedSeq)
+      }
+      gameSyncVersion.value += 1
+      syncing.value = false
+      return
+    }
+
+    if (frame.type === 'MATCH_SETTLED') {
+      if (frame.data.matchNo !== snapshot.value.matchNo || frame.data.gameCode !== snapshot.value.gameCode) {
+        return
+      }
+      if (settlement.value?.matchNo === frame.data.matchNo && frame.seq !== null && frame.seq <= lastSeq) {
+        return
+      }
+      if (frame.seq !== null) {
+        lastSeq = Math.max(lastSeq, frame.seq)
+        gameSnapshotSeq = Math.max(gameSnapshotSeq, frame.seq)
+      }
+      pendingGameEvents = []
+      syncing.value = false
+      settlement.value = frame.data
+      if (gameSnapshot.value?.gameCode === 'GOMOKU') {
+        gameSnapshot.value = {
+          ...gameSnapshot.value,
+          currentTurnColor: null,
+          turnDeadlineTs: null,
+          pendingNegotiation: null,
+          winningLine: frame.data.winningLine,
+        }
+      } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
+        gameSnapshot.value = {
+          ...gameSnapshot.value,
+          phase: 'FINISHED',
+          deadlineTs: null,
+          candidateWords: null,
+        }
+      } else if (gameSnapshot.value?.gameCode === 'UNDERCOVER') {
+        gameSnapshot.value = {
+          ...gameSnapshot.value,
+          myWord: '',
+          hasWord: undefined,
+          statusHint: undefined,
+        }
+      } else if (gameSnapshot.value?.gameCode === 'MINESWEEPER') {
+        gameSnapshot.value = finishMinesweeper(gameSnapshot.value, frame.data.paceComparison ?? [])
+      }
+      return
+    }
+
+    if (frame.type === 'GAME_EVENT') {
+      if (frame.seq !== null && frame.seq <= lastSeq) {
+        return
+      }
+      if (snapshot.value.matchNo !== null && gameSnapshot.value === null) {
+        // 对局快照尚未到达前先暂存增量帧，待 GAME_SNAPSHOT 落地后按 seq 补齐，避免进度丢失。
+        lastSeq = frame.seq ?? lastSeq
+        pendingGameEvents = [
+          ...pendingGameEvents.slice(1 - PENDING_GAME_EVENT_LIMIT),
+          { seq: frame.seq, event: frame.data, serverTs: frame.serverTs },
+        ]
+        return
+      }
+      if (!gameSnapshot.value || (frame.seq !== null && frame.seq <= gameSnapshotSeq)) {
+        lastSeq = frame.seq === null ? lastSeq : Math.max(lastSeq, frame.seq)
+        return
+      }
+
+      lastSeq = frame.seq ?? lastSeq
+      if (frame.seq !== null) {
+        gameSnapshotSeq = Math.max(gameSnapshotSeq, frame.seq)
+      }
+      gameSnapshot.value = applyGameEvent(
+        gameSnapshot.value,
+        snapshot.value,
+        frame.data,
+        frame.seq,
+        frame.serverTs,
+      )
+      return
+    }
+
+    // 定向快照与玩法事件会让其他成员看到 seq 跳号，按单调性接收即可。
+    if (frame.seq !== null && frame.seq <= lastSeq) {
       return
     }
     lastSeq = frame.seq ?? lastSeq
@@ -218,74 +402,6 @@ export const useRoomStore = defineStore('room', () => {
         break
       case 'CHAT_MESSAGE':
         addChat(frame.data)
-        break
-      case 'GAME_SNAPSHOT':
-        if (frame.data.matchNo === snapshot.value.matchNo && frame.data.gameCode === snapshot.value.gameCode) {
-          gameSnapshot.value = unpackGameSnapshot(frame.data)
-          gameSyncVersion.value += 1
-          syncing.value = false
-        }
-        break
-      case 'GAME_EVENT':
-        if (gameSnapshot.value?.gameCode === 'GOMOKU') {
-          gameSnapshot.value = updateGomoku(gameSnapshot.value, frame.data)
-        } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
-          gameSnapshot.value = updateDrawGuess(gameSnapshot.value, frame.data)
-          if (frame.data.eventType === 'DRAW_PLAYER_GUESSED') {
-            const { actorId, nickname, scoreGain } = frame.data
-            addChat({
-              msgId: 'guess-' + frame.seq,
-              channel: chatChannel.value,
-              senderActorId: actorId,
-              nickname,
-              avatarCode: snapshot.value.seats.find((seat) => seat.actorId === actorId)?.avatarCode ?? '',
-              content: '猜中了答案（+' + scoreGain + ' 分）',
-              ts: frame.serverTs,
-              system: true,
-            })
-          }
-        } else if (gameSnapshot.value?.gameCode === 'UNDERCOVER') {
-          gameSnapshot.value = updateUndercover(
-            gameSnapshot.value,
-            frame.data,
-            auth.session?.actorId,
-          )
-          if (frame.data.eventType === 'UNDERCOVER_PLAYER_ELIMINATED') {
-            const { actorId } = frame.data
-            snapshot.value = {
-              ...snapshot.value,
-              seats: snapshot.value.seats.map((seat) => seat.actorId === actorId ? { ...seat, eliminated: true } : seat),
-            }
-          }
-        } else if (gameSnapshot.value?.gameCode === 'MINESWEEPER') {
-          gameSnapshot.value = updateMinesweeper(gameSnapshot.value, frame.data)
-        }
-        break
-      case 'MATCH_SETTLED':
-        if (frame.data.matchNo !== snapshot.value.matchNo || frame.data.gameCode !== snapshot.value.gameCode) {
-          break
-        }
-        settlement.value = frame.data
-        if (gameSnapshot.value?.gameCode === 'GOMOKU') {
-          gameSnapshot.value = {
-            ...gameSnapshot.value,
-            currentTurnColor: null,
-            turnDeadlineTs: null,
-            pendingNegotiation: null,
-            winningLine: frame.data.winningLine,
-          }
-        } else if (gameSnapshot.value?.gameCode === 'DRAW_GUESS') {
-          gameSnapshot.value = { ...gameSnapshot.value, phase: 'FINISHED', deadlineTs: null, candidateWords: null }
-        } else if (gameSnapshot.value?.gameCode === 'UNDERCOVER') {
-          gameSnapshot.value = {
-            ...gameSnapshot.value,
-            myWord: '',
-            hasWord: undefined,
-            statusHint: undefined,
-          }
-        } else if (gameSnapshot.value?.gameCode === 'MINESWEEPER') {
-          gameSnapshot.value = finishMinesweeper(gameSnapshot.value, frame.data.paceComparison ?? [])
-        }
         break
     }
   }
