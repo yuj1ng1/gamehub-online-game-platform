@@ -1,0 +1,122 @@
+{
+  "gitCommitSha": "b70a61a0e9afcf60a840d03563849c40b9fd628a",
+  "collectedAtUtc": "2026-11-28T09:32:20.267891Z",
+  "environment": {
+    "docker": "Docker Desktop",
+    "local_published_ports": "loopback only",
+    "operating_system": "Windows 11",
+    "test_fixture_enabled": false,
+    "docker_server_version": "29.8.1"
+  },
+  "images": {
+    "nginx": "nginx@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3",
+    "node": "node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"
+  },
+  "containers": {
+    "nginx_version": "nginx version: nginx/1.30.8",
+    "node_image_runtime": "v22.23.5",
+    "pnpm_build_version": "9.15.9",
+    "mysql_version": "/usr/sbin/mysqld  Ver 8.0.36 for Linux on x86_64 (MySQL Community Server - GPL)",
+    "backend_health": "UP",
+    "backend_loopback_prometheus": true,
+    "bridge_access": {
+      "8080/health": "HTTP 404",
+      "8080/prometheus": "HTTP 404",
+      "8081/health": "connection refused",
+      "8081/prometheus": "connection refused"
+    },
+    "containers": {
+      "mysql": {
+        "published_ports": [],
+        "log_driver": "json-file",
+        "health": "healthy",
+        "max_file": "3",
+        "max_size": "20m"
+      },
+      "backend": {
+        "published_ports": [],
+        "log_driver": "json-file",
+        "health": "healthy",
+        "max_file": "3",
+        "max_size": "20m"
+      },
+      "nginx": {
+        "published_ports": [
+          "443/tcp",
+          "80/tcp"
+        ],
+        "log_driver": "json-file",
+        "health": "healthy",
+        "max_file": "3",
+        "max_size": "20m"
+      }
+    }
+  },
+  "invalid_admin": {
+    "http_port_not_started": true,
+    "config_rejected": true,
+    "secret_absent": true,
+    "exit_code": 1
+  },
+  "ingress": {
+    "http_redirect": 301,
+    "tls": [
+      "TLSv1.2",
+      "TLSv1.3"
+    ],
+    "http2": "h2",
+    "spa_deep_link_status": 200,
+    "public_health_status": 404,
+    "public_prometheus_status": 404
+  },
+  "wss": {
+    "wss_ping_pong": true,
+    "ordinary_accounts_registered": 2
+  },
+  "log_redaction": {
+    "raw_token_absent": true,
+    "masked": true
+  },
+  "persistence": {
+    "healthy_after_restart": true,
+    "same_recent_matches": true,
+    "recent_matches": 4,
+    "draw_words": 150,
+    "undercover_pairs": 80,
+    "admin_login": true,
+    "player_login": true,
+    "restarted_at_utc": "2026-11-28T09:31:07.345078846Z",
+    "previous_started_at_utc": "2026-11-28T09:22:31.325098301Z"
+  },
+  "context_exclusion": {
+    "root": {
+      "blocked": 12,
+      "normal_file": true,
+      "env_example": true
+    },
+    "backend": {
+      "blocked": 12,
+      "normal_file": true,
+      "env_example": true
+    },
+    "git": {
+      "blocked": 24,
+      "env_example": true
+    }
+  },
+  "automated": {
+    "python_compileall_passed": true,
+    "frontend_tests": 3,
+    "maven_tests": 106,
+    "python_tests": 6,
+    "mysql_tests": 8,
+    "admin_tests": 9,
+    "compose_config_passed": true
+  },
+  "cleanup": {
+    "temporary_certificates_removed": true,
+    "temporary_credentials_removed": true,
+    "test_containers_remaining": 0,
+    "volumes_retained": 3
+  }
+}

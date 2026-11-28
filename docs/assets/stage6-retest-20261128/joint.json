@@ -1,0 +1,14 @@
+{
+  "clientGitCommitSha": "b70a61a0e9afcf60a840d03563849c40b9fd628a",
+  "serverGitCommitSha": "b70a61a0e9afcf60a840d03563849c40b9fd628a",
+  "same_git_commit": true,
+  "clientSteadyStartedAtUtc": "2026-11-28T09:27:54.911408Z",
+  "clientSteadyEndedAtUtc": "2026-11-28T09:29:24.906887Z",
+  "serverSamplingStartedAtUtc": "2026-11-28T09:27:36.097429Z",
+  "serverSamplingEndedAtUtc": "2026-11-28T09:30:11.103071Z",
+  "server_covers_client_steady_window": true,
+  "client_checks_passed": true,
+  "server_checks_passed": true,
+  "joint_checks_passed": true,
+  "formal_checks_passed": false
+}

@@ -1,0 +1,21 @@
+{
+  "gitCommitSha": "b70a61a0e9afcf60a840d03563849c40b9fd628a",
+  "startedAtUtc": "2026-11-28T09:27:35.430358Z",
+  "endedAtUtc": "2026-11-28T09:30:11.878698Z",
+  "samplingStartedAtUtc": "2026-11-28T09:27:36.097429Z",
+  "samplingEndedAtUtc": "2026-11-28T09:30:11.103071Z",
+  "requested_duration_seconds": 155,
+  "observed_sampling_seconds": 155.0,
+  "host_sample_interval_seconds": null,
+  "enqueue": {
+    "samples": 43398,
+    "p95_upper_bound_ms": 1.0,
+    "within_20ms": 43392,
+    "p95_limit_ms": 20,
+    "passed": true
+  },
+  "host": null,
+  "oom_observed": false,
+  "observed_checks_passed": true,
+  "formal_window": false
+}

@@ -1,0 +1,1867 @@
+{
+  "gitCommitSha": "b70a61a0e9afcf60a840d03563849c40b9fd628a",
+  "startedAtUtc": "2026-11-28T09:26:57.155313Z",
+  "endedAtUtc": "2026-11-28T09:29:26.243531Z",
+  "steadyStartedAtUtc": "2026-11-28T09:27:54.911408Z",
+  "steadyEndedAtUtc": "2026-11-28T09:29:24.906887Z",
+  "parameters": {
+    "mode": "both",
+    "requested_duration_seconds": 90,
+    "observed_steady_seconds": 90.0,
+    "insecure": false,
+    "source_address_count": 25,
+    "http_interval_seconds": 7.0,
+    "success_login_samples_requested": 5,
+    "stone_interval_ms": 3000,
+    "draw_interval_ms": 40,
+    "draw_points_per_batch": 5,
+    "draw_guess_interval_ms": 3000,
+    "mines_interval_ms": 400
+  },
+  "topology": {
+    "expected": {
+      "rooms": 50,
+      "players": 180,
+      "external_spectators": 20,
+      "wss": 200,
+      "games": {
+        "GOMOKU": {
+          "rooms": 15,
+          "players_per_room": 2
+        },
+        "DRAW_GUESS": {
+          "rooms": 15,
+          "players_per_room": 4
+        },
+        "UNDERCOVER": {
+          "rooms": 10,
+          "players_per_room": 5
+        },
+        "MINESWEEPER": {
+          "rooms": 10,
+          "players_per_room": 4
+        }
+      }
+    },
+    "minimum_active_rooms": 50,
+    "minimum_playing_rooms": 49,
+    "minimum_listed_rooms": 49,
+    "minimum_open_wss": 200,
+    "steady_samples": 13
+  },
+  "http": {
+    "login_full": {
+      "samples": 13,
+      "mean_ms": 116.131,
+      "p95_ms": 326.98,
+      "startedAtUtc": "2026-11-28T09:27:54.923681Z",
+      "endedAtUtc": "2026-11-28T09:29:19.000106Z",
+      "expected_open_wss": 200,
+      "expected_http_status": 503,
+      "expected_business_code": 3002,
+      "window_passed": true,
+      "mean_limit_ms": 200,
+      "p95_limit_ms": 500,
+      "required_samples": 100,
+      "enough_samples": false,
+      "latency_passed": true
+    },
+    "rooms": {
+      "samples": 13,
+      "mean_ms": 9.146,
+      "p95_ms": 24.756,
+      "startedAtUtc": "2026-11-28T09:27:54.918588Z",
+      "endedAtUtc": "2026-11-28T09:29:18.919955Z",
+      "expected_open_wss": 200,
+      "expected_http_status": 200,
+      "expected_business_code": 0,
+      "window_passed": true,
+      "mean_limit_ms": 200,
+      "p95_limit_ms": 500,
+      "required_samples": 100,
+      "enough_samples": false,
+      "latency_passed": true
+    },
+    "stats": {
+      "samples": 13,
+      "mean_ms": 21.055,
+      "p95_ms": 93.827,
+      "startedAtUtc": "2026-11-28T09:27:54.919034Z",
+      "endedAtUtc": "2026-11-28T09:29:18.922942Z",
+      "expected_open_wss": 200,
+      "expected_http_status": 200,
+      "expected_business_code": 0,
+      "window_passed": true,
+      "mean_limit_ms": 200,
+      "p95_limit_ms": 500,
+      "required_samples": 100,
+      "enough_samples": false,
+      "latency_passed": true
+    },
+    "leaderboard": {
+      "samples": 13,
+      "mean_ms": 13.408,
+      "p95_ms": 72.847,
+      "startedAtUtc": "2026-11-28T09:27:54.919569Z",
+      "endedAtUtc": "2026-11-28T09:29:18.923514Z",
+      "expected_open_wss": 200,
+      "expected_http_status": 200,
+      "expected_business_code": 0,
+      "window_passed": true,
+      "mean_limit_ms": 200,
+      "p95_limit_ms": 500,
+      "required_samples": 100,
+      "enough_samples": false,
+      "latency_passed": true
+    },
+    "login_success": {
+      "samples": 5,
+      "mean_ms": 88.554,
+      "p95_ms": 96.695,
+      "startedAtUtc": "2026-11-28T09:29:25.419628Z",
+      "endedAtUtc": "2026-11-28T09:29:25.877298Z",
+      "expected_open_wss": 199,
+      "expected_http_status": 200,
+      "expected_business_code": 0,
+      "window_passed": true,
+      "mean_limit_ms": 200,
+      "p95_limit_ms": 500,
+      "required_samples": 100,
+      "enough_samples": false,
+      "latency_passed": true
+    }
+  },
+  "ws": {
+    "immediate": {
+      "samples": 33690,
+      "mean_ms": 2.268,
+      "p95_ms": 5.548,
+      "p95_limit_ms": 150,
+      "passed": true
+    },
+    "by_event": {
+      "stone": {
+        "samples": 434,
+        "mean_ms": 2.035,
+        "p95_ms": 5.232,
+        "sent": 434,
+        "matched": 434,
+        "unmatched": 0,
+        "unmatched_rate": 0.0,
+        "max_unmatched_rate": 0.0,
+        "required_samples": 10,
+        "p95_limit_ms": 150,
+        "passed": true,
+        "by_match": [
+          {
+            "matchNo": "M20261128_663070_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 9,
+            "matched": 9,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 2,
+            "matched": 2,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          }
+        ]
+      },
+      "chat": {
+        "samples": 1411,
+        "mean_ms": 5.021,
+        "p95_ms": 11.827,
+        "sent": 1411,
+        "matched": 1411,
+        "unmatched": 0,
+        "unmatched_rate": 0.0,
+        "max_unmatched_rate": 0.0,
+        "required_samples": 10,
+        "p95_limit_ms": 150,
+        "passed": true,
+        "by_match": [
+          {
+            "matchNo": "M20261128_934387_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0001",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_896120_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_431825_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_120552_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_277431_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_900994_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_556778_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_189002_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_633405_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_880141_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_313818_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_697311_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_614268_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_167626_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_154524_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_491863_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 57,
+            "matched": 57,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0002",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0003",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 4,
+            "matched": 4,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_896120_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_120552_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_431825_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_491863_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_189002_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_556778_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_277431_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_900994_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_633405_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_313818_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_880141_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_697311_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_614268_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_154524_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_167626_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 24,
+            "matched": 24,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_934387_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_199776_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_655159_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_663070_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_581514_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_763826_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_433524_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_536727_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_543385_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_713879_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_269791_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_549901_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_410655_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_471776_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_652245_0004",
+            "roundNo": null,
+            "subRoundNo": null,
+            "sent": 1,
+            "matched": 1,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          }
+        ]
+      },
+      "stroke": {
+        "samples": 31845,
+        "mean_ms": 2.149,
+        "p95_ms": 4.621,
+        "sent": 31845,
+        "matched": 31845,
+        "unmatched": 0,
+        "unmatched_rate": 0.0,
+        "max_unmatched_rate": 0.0,
+        "required_samples": 10,
+        "p95_limit_ms": 150,
+        "passed": true,
+        "by_match": [
+          {
+            "matchNo": "M20261128_896120_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_431825_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_120552_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_277431_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_900994_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_556778_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_189002_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_633405_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_880141_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_313818_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_697311_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_614268_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_167626_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_154524_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_491863_0001",
+            "roundNo": 1,
+            "subRoundNo": 1,
+            "sent": 1498,
+            "matched": 1498,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_896120_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_120552_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_431825_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_491863_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_189002_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_556778_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_277431_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_900994_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_633405_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_313818_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_880141_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_697311_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_614268_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_154524_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          },
+          {
+            "matchNo": "M20261128_167626_0001",
+            "roundNo": 1,
+            "subRoundNo": 2,
+            "sent": 625,
+            "matched": 625,
+            "unmatched": 0,
+            "unmatched_rate": 0.0
+          }
+        ]
+      }
+    },
+    "broadcast_tracking_errors": {},
+    "minesweeper_throttle": {
+      "public_progress_samples": 8260,
+      "interval_samples": 8220,
+      "minimum_required_intervals": 10,
+      "minimum_interval_ms": 300,
+      "interval_limit_ms": 300,
+      "intervals_below_limit": 0,
+      "bursts_attempted": 10,
+      "bursts_within_limit": 10,
+      "bursts_coalesced": 10,
+      "maximum_burst_span_ms": 15,
+      "maximum_probe_flush_gap_ms": 303,
+      "passed": true
+    },
+    "unexpected_disconnects": 0,
+    "transport_errors": {},
+    "business_errors": {},
+    "accepted_workload_events": {
+      "DRAW_ROUND_STARTED": 30,
+      "DRAW_WORD_SELECTED": 15,
+      "MINESWEEPER_CELLS_CHANGED": 2050,
+      "MINESWEEPER_PROGRESS": 8260,
+      "MINESWEEPER_TOGGLE_FLAG": 7769,
+      "DRAW_STROKE_APPEND": 31845,
+      "MINESWEEPER_REVEAL": 381,
+      "STONE_PLACED": 434,
+      "UNDERCOVER_STAGE_UPDATED": 1076,
+      "UNDERCOVER_VOTES_REVEALED": 124,
+      "UNDERCOVER_PLAYER_ELIMINATED": 124,
+      "UNDERCOVER_WORD_DEALT": 50,
+      "DRAW_HINT_REVEALED": 15,
+      "DRAW_ROUND_SETTLED": 15,
+      "DRAW_ROUND_PICKING": 15
+    }
+  },
+  "capacity": {
+    "room_51": {
+      "http_status": 503,
+      "code": 3001,
+      "ms": 9.965
+    },
+    "session_201": {
+      "http_status": 503,
+      "code": 3002,
+      "ms": 5.177
+    },
+    "reconnect": {
+      "offline_grace_observed": true,
+      "new_guest_during_grace_code": 3002,
+      "same_room_match_and_seat": true,
+      "ms": 15.23,
+      "limit_ms": 10000
+    }
+  },
+  "cleanup_errors": 0,
+  "formal_duration_reached": false,
+  "client_checks_passed": true
+}
