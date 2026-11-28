@@ -198,8 +198,30 @@ function send() {
   border-radius: var(--radius-control);
 }
 
+.mobile-chat {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mobile-chat .chat-heading,
+.mobile-chat .spectator-hint,
+.mobile-chat .chat-composer {
+  flex: none;
+}
+
+.mobile-chat .spectator-hint {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
 .mobile-chat .chat-log {
-  height: clamp(88px, 23svh, 196px);
+  flex: 1;
+  height: auto;
+  min-height: 36px;
 }
 
 .quiet {

@@ -562,6 +562,60 @@ class StageTwoFoundationTest {
         assertThat(stub.forfeits).hasSize(1);
     }
 
+    @Test
+    void 对战席与观战席可免密双向切换且刷新回连恢复已接收聊天记录() throws Exception {
+        ActorPrincipal host = guest(1);
+        ActorPrincipal second = guest(2);
+        ActorPrincipal watcher = guest(3);
+        TestSocket hostSocket = onlineGuest(host);
+        TestSocket secondSocket = onlineGuest(second);
+        TestSocket watcherSocket = onlineGuest(watcher);
+        String code = create(
+                host,
+                GameCode.GOMOKU,
+                true,
+                2
+        ).roomCode();
+
+        // 房内仅剩唯一在座玩家时拒绝转为观战，防止误触发空座销毁。
+        denied(ErrorCode.ROOM_STATE_INVALID, () -> watch(host, code));
+
+        join(second, code, "1234");
+        get(watcher, session -> rooms.join(
+                session,
+                code,
+                "1234",
+                "127.0.0.1",
+                true
+        ));
+        secondSocket.frame("ROOM_READY_SET", json.createObjectNode().put("ready", true));
+        assertThat(get(host, rooms::current).roomState()).isEqualTo(RoomState.READY);
+
+        hostSocket.frame("CHAT_SEND", json.createObjectNode().put("content", "第一句问候"));
+        secondSocket.frame("CHAT_SEND", json.createObjectNode().put("content", "第二句回应"));
+        assertThat(watcherSocket.last("CHAT_MESSAGE").path("data").path("content").asText()).isEqualTo("第二句回应");
+
+        // 原房主从对战席切至观战席：免输密码、移交房主皇冠，且房间因人数不足回退 WAITING。
+        assertThat(watch(host, code).seatNo()).isEqualTo(-1);
+        assertThat(get(host, rooms::current).seatRole()).isEqualTo("SPECTATING");
+        assertThat(secondSocket.last("ROOM_HOST_CHANGED").path("data").path("newHostActorId").asText())
+                .isEqualTo(second.actorId());
+        assertThat(get(second, rooms::current).roomState()).isEqualTo(RoomState.WAITING);
+
+        // 原观战者在私有房有空席时免密直接切入对战席，且聊天记录跨越席位切换完整保留。
+        assertThat(join(watcher, code, null).seatNo()).isEqualTo(0);
+        assertThat(get(watcher, rooms::current).seatRole()).isEqualTo("SEATED");
+        assertThat(secondSocket.last("ROOM_STATE_CHANGED").path("data").has("recentMessages")).isFalse();
+
+        // 模拟页面刷新断开后重连，离线窗口期内对端新消息与历史消息在 ROOM_SNAPSHOT 中一并恢复。
+        secondSocket.drop();
+        watcherSocket.frame("CHAT_SEND", json.createObjectNode().put("content", "刷新期间的新消息"));
+        TestSocket refreshedSecond = connect(second, "ws_second_refreshed");
+        JsonNode synced = sync(refreshedSecond, code);
+        assertThat(synced.path("recentMessages").findValuesAsText("content"))
+                .containsExactly("第一句问候", "第二句回应", "刷新期间的新消息");
+    }
+
     private RoomService.Admission create(
             ActorPrincipal host,
             GameCode game,

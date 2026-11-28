@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleUserRound, Crown, LockKeyhole, Plus } from '@lucide/vue'
+import { ArrowRight, CircleUserRound, Crown, Eye, LockKeyhole, Plus } from '@lucide/vue'
 import { NButton } from 'naive-ui'
 import { computed } from 'vue'
 
@@ -20,6 +20,7 @@ defineEmits<{
   ready: [value: boolean]
   returnWaiting: []
   invite: []
+  switchRole: [mode: 'join' | 'spectate']
 }>()
 
 const seats = computed(() => Array.from(
@@ -29,6 +30,17 @@ const seats = computed(() => Array.from(
 const mySeat = computed(() => props.snapshot.seats.find((seat) => seat.actorId === props.actorId))
 const host = computed(() => props.snapshot.hostActorId === props.actorId)
 const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.state))
+const canJoinSeat = computed(() => (
+  !mySeat.value
+  && waiting.value
+  && props.snapshot.seats.length < props.snapshot.maxPlayers
+))
+const canOfferSpectate = computed(() => (
+  Boolean(mySeat.value)
+  && props.snapshot.state !== 'PLAYING'
+  && props.snapshot.allowSpectate
+  && props.snapshot.spectators.length < 6
+))
 </script>
 
 <template>
@@ -79,6 +91,17 @@ const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.stat
             <template #icon><Plus :size="15" aria-hidden="true" /></template>
             邀请好友
           </NButton>
+          <NButton
+            v-else-if="canJoinSeat"
+            size="small"
+            quaternary
+            type="primary"
+            :disabled="disabled"
+            @click="$emit('switchRole', 'join')"
+          >
+            <template #icon><ArrowRight :size="15" aria-hidden="true" /></template>
+            入座
+          </NButton>
           <span v-else class="empty-seat">空座位</span>
         </template>
       </li>
@@ -115,7 +138,39 @@ const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.stat
     >
       返回等待
     </NButton>
-    <p v-if="!mySeat" class="spectating">你正在观战</p>
+
+    <span
+      v-if="canOfferSpectate"
+      class="switch-spectate-wrap"
+      :title="snapshot.seats.length <= 1 ? '房内至少需保留 1 名在座玩家' : undefined"
+    >
+      <NButton
+        secondary
+        block
+        class="switch-spectate-btn"
+        :disabled="disabled || snapshot.seats.length <= 1"
+        @click="$emit('switchRole', 'spectate')"
+      >
+        <template #icon><Eye :size="16" aria-hidden="true" /></template>
+        转为观战
+      </NButton>
+    </span>
+
+    <div v-if="!mySeat" class="spectating-box">
+      <p class="spectating">你正在观战</p>
+      <NButton
+        v-if="canJoinSeat"
+        type="primary"
+        block
+        class="ready-button"
+        :disabled="disabled"
+        @click="$emit('switchRole', 'join')"
+      >
+        <template #icon><ArrowRight :size="17" aria-hidden="true" /></template>
+        加入对战席
+      </NButton>
+    </div>
+
     <details class="spectator-list">
       <summary>观战席 <span class="tabular-numbers">{{ snapshot.spectators.length }}/6</span></summary>
       <ul v-if="snapshot.spectators.length">
@@ -135,7 +190,8 @@ const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.stat
 
 <style scoped>
 .seat-section,
-.seats {
+.seats,
+.spectating-box {
   display: grid;
   gap: var(--space-2);
 }
@@ -232,8 +288,13 @@ const waiting = computed(() => ['WAITING', 'READY'].includes(props.snapshot.stat
 
 .room-controls .n-button,
 .ready-button,
+.switch-spectate-btn,
 .spectator-list summary {
   min-height: 44px;
+}
+
+.switch-spectate-wrap {
+  display: block;
 }
 
 .spectator-list summary {

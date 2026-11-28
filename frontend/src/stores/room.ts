@@ -9,11 +9,110 @@ import { finishMinesweeper, updateDrawGuess, updateGomoku, updateMinesweeper, up
 
 const CHAT_HISTORY_LIMIT = 100
 const PENDING_GAME_EVENT_LIMIT = 32
+const CHAT_CACHE_PREFIX = 'juwan.room.chat:'
 
 interface BufferedGameEvent {
   seq: number | null
   event: GameEvent
   serverTs: number
+}
+
+interface CachedRoomChat {
+  roomInstanceId: string
+  messages: ChatMessage[]
+}
+
+function getSessionStore(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null
+  } catch {
+    return null
+  }
+}
+
+function chatCacheKey(actorId: string | undefined) {
+  return CHAT_CACHE_PREFIX + (actorId || 'anonymous')
+}
+
+function readCachedMessages(
+  actorId: string | undefined,
+  expectedInstanceId: string,
+): ChatMessage[] {
+  const storage = getSessionStore()
+  if (!storage) {
+    return []
+  }
+  try {
+    const raw = storage.getItem(chatCacheKey(actorId))
+    if (!raw) {
+      return []
+    }
+    const parsed = JSON.parse(raw) as Partial<CachedRoomChat>
+    if (parsed.roomInstanceId !== expectedInstanceId || !Array.isArray(parsed.messages)) {
+      return []
+    }
+    return parsed.messages.slice(-CHAT_HISTORY_LIMIT)
+  } catch {
+    return []
+  }
+}
+
+function writeCachedMessages(
+  actorId: string | undefined,
+  currentInstanceId: string | null,
+  list: ChatMessage[],
+) {
+  const storage = getSessionStore()
+  if (!storage || !currentInstanceId) {
+    return
+  }
+  try {
+    const payload: CachedRoomChat = {
+      roomInstanceId: currentInstanceId,
+      messages: list.slice(-CHAT_HISTORY_LIMIT),
+    }
+    storage.setItem(chatCacheKey(actorId), JSON.stringify(payload))
+  } catch {
+    // 浏览器隐私模式配额受限时降级为仅依赖服务端 recentMessages 恢复。
+  }
+}
+
+function removeCachedMessages(actorId: string | undefined) {
+  const storage = getSessionStore()
+  if (!storage) {
+    return
+  }
+  try {
+    storage.removeItem(chatCacheKey(actorId))
+  } catch {
+    // 忽略存储访问异常。
+  }
+}
+
+/** 按 msgId 保序合并去重并按时间戳稳定排序，保留最新 100 条房间聊天。 */
+function mergeChatMessages(
+  existing: ChatMessage[],
+  incoming: ChatMessage[],
+): ChatMessage[] {
+  if (!incoming.length) {
+    return existing.slice(-CHAT_HISTORY_LIMIT)
+  }
+  if (!existing.length) {
+    return incoming.slice(-CHAT_HISTORY_LIMIT)
+  }
+
+  const byId = new Map<string, ChatMessage>()
+  for (const item of existing) {
+    byId.set(item.msgId, item)
+  }
+  for (const item of incoming) {
+    if (!byId.has(item.msgId)) {
+      byId.set(item.msgId, item)
+    }
+  }
+  return Array.from(byId.values())
+    .sort((left, right) => left.ts - right.ts)
+    .slice(-CHAT_HISTORY_LIMIT)
 }
 
 /** 房间公开快照、当前舞台快照与聊天未读状态，仅接收当前路由房间的事件。 */
@@ -44,7 +143,9 @@ export const useRoomStore = defineStore('room', () => {
     const me = current.seats.find((seat) => seat.actorId === auth.session?.actorId)
     return me && !me.eliminated ? 'PUBLIC' : 'SPECTATOR'
   })
-  const visibleMessages = computed(() => messages.value.filter((message) => message.channel === chatChannel.value))
+  const visibleMessages = computed<ChatMessage[]>(
+    () => messages.value.filter((message) => message.channel === chatChannel.value),
+  )
   watch(chatChannel, () => unread.value = 0, { flush: 'sync' })
 
   function computeGraceLimit(deadlineTs: number, serverTs: number) {
@@ -136,8 +237,18 @@ export const useRoomStore = defineStore('room', () => {
   }
 
   function setRoom(data: RoomSnapshot, serverTs: number) {
-    if (data.matchNo !== snapshot.value?.matchNo) {
+    const previousMatchNo = snapshot.value?.matchNo
+    if (data.matchNo !== previousMatchNo) {
       clearMatchTrackers()
+      // 对局切换或返回等待态时清除上一局遗留的旁观隔离频道消息，保留公屏聊天。
+      if (previousMatchNo !== undefined && messages.value.some((msg) => msg.channel === 'SPECTATOR')) {
+        messages.value = messages.value.filter((msg) => msg.channel !== 'SPECTATOR')
+        writeCachedMessages(
+          auth.session?.actorId,
+          instanceId,
+          messages.value,
+        )
+      }
     }
     // 先刷新席位宽限上限再更新快照，确保同步重算首帧立即读取到权威上限。
     syncGraceLimits(data.seats, serverTs)
@@ -145,7 +256,15 @@ export const useRoomStore = defineStore('room', () => {
   }
 
   function addChat(message: ChatMessage) {
+    if (messages.value.some((item) => item.msgId === message.msgId)) {
+      return
+    }
     messages.value = [...messages.value.slice(1 - CHAT_HISTORY_LIMIT), message]
+    writeCachedMessages(
+      auth.session?.actorId,
+      instanceId,
+      messages.value,
+    )
     if (message.channel === chatChannel.value && !chatVisible.value) {
       unread.value += 1
     }
@@ -206,13 +325,18 @@ export const useRoomStore = defineStore('room', () => {
     }
 
     if (frame.type === 'ROOM_SNAPSHOT') {
+      const actorId = auth.session?.actorId
       if (instanceId !== frame.data.roomInstanceId) {
         instanceId = frame.data.roomInstanceId
         lastSeq = -1
-        messages.value = []
         unread.value = 0
         clearGraceLimits()
         clearMatchTrackers()
+        // 刷新或重新打开同一房间实例时，合并本地同实例缓存与服务端成员聊天快照。
+        const cached = readCachedMessages(actorId, instanceId)
+        messages.value = mergeChatMessages(cached, frame.data.recentMessages ?? [])
+      } else if (frame.data.recentMessages) {
+        messages.value = mergeChatMessages(messages.value, frame.data.recentMessages)
       }
       if (frame.seq !== null && frame.seq < lastSeq) {
         return
@@ -221,6 +345,11 @@ export const useRoomStore = defineStore('room', () => {
         lastSeq = Math.max(lastSeq, frame.seq)
       }
       setRoom(frame.data, frame.serverTs)
+      writeCachedMessages(
+        actorId,
+        instanceId,
+        messages.value,
+      )
       // 仅在当前对局尚未持有匹配 GAME_SNAPSHOT 时标记同步中，防止重同步期间广播交错将已就绪舞台锁死。
       syncing.value = frame.data.matchNo !== null && gameSnapshot.value?.matchNo !== frame.data.matchNo
       return
@@ -364,6 +493,7 @@ export const useRoomStore = defineStore('room', () => {
       case 'ROOM_UPDATED':
       case 'ROOM_STATE_CHANGED':
         if (frame.data.reason === 'LEFT' && !('seats' in frame.data)) {
+          removeCachedMessages(auth.session?.actorId)
           exit.value = { reason: 'LEFT', closed: false }
         } else if ('seats' in frame.data) {
           setRoom(frame.data, frame.serverTs)
@@ -395,9 +525,11 @@ export const useRoomStore = defineStore('room', () => {
         snapshot.value = { ...snapshot.value, hostActorId: frame.data.newHostActorId }
         break
       case 'ROOM_CLOSED':
+        removeCachedMessages(auth.session?.actorId)
         exit.value = { reason: frame.data.reason, closed: true }
         break
       case 'ROOM_FORCE_DISMISSED':
+        removeCachedMessages(auth.session?.actorId)
         exit.value = { reason: frame.data.reason, closed: true, dismissed: true }
         break
       case 'CHAT_MESSAGE':

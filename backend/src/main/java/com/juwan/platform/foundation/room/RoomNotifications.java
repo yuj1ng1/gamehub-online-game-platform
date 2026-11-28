@@ -1,6 +1,8 @@
 package com.juwan.platform.foundation.room;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
+import com.juwan.platform.foundation.room.RoomContext.ChatRecord;
 import com.juwan.platform.foundation.room.RoomContext.Member;
 import com.juwan.platform.foundation.ws.WsEnvelope;
 import com.juwan.platform.foundation.ws.WsOutboundRouter;
@@ -37,6 +39,26 @@ public class RoomNotifications {
     }
 
     Snapshot snapshot(RoomContext room, String reason) {
+        return buildSnapshot(
+                room,
+                reason,
+                null
+        );
+    }
+
+    Snapshot snapshotForMember(RoomContext room, Member member) {
+        return buildSnapshot(
+                room,
+                null,
+                member.recentChatSnapshot()
+        );
+    }
+
+    private Snapshot buildSnapshot(
+            RoomContext room,
+            String reason,
+            List<ChatRecord> recentMessages
+    ) {
         room.requireLock();
         List<SeatView> seats = room.seats.values().stream()
                 .sorted(Comparator.comparingInt(member -> member.seatNo))
@@ -63,7 +85,8 @@ public class RoomNotifications {
                 seats,
                 spectators,
                 room.matchNo(),
-                reason
+                reason,
+                recentMessages
         );
     }
 
@@ -91,16 +114,25 @@ public class RoomNotifications {
     ) {
         room.requireLock();
         long seq = room.seq.incrementAndGet();
+        ChatRecord chatRecord = "CHAT_MESSAGE".equals(type) && data instanceof ChatRecord record
+                ? record
+                : null;
         Stream.concat(room.seats.values().stream(), room.spectators.values().stream())
                 .filter(receiver)
-                .forEach(member -> send(
-                        room,
-                        member,
-                        type,
-                        data,
-                        reply != null && reply.actorId().equals(member.principal().actorId()) ? reply.reqId() : null,
-                        seq
-                ));
+                .forEach(member -> {
+                    if (chatRecord != null) {
+                        // 仅按实际投递范围记录成员聊天缓冲，严守旁观隔离边界并覆盖短暂离线刷新窗口。
+                        member.recordChat(chatRecord);
+                    }
+                    send(
+                            room,
+                            member,
+                            type,
+                            data,
+                            reply != null && reply.actorId().equals(member.principal().actorId()) ? reply.reqId() : null,
+                            seq
+                    );
+                });
     }
 
     void direct(
@@ -173,7 +205,8 @@ public class RoomNotifications {
             List<SeatView> seats,
             List<SpectatorView> spectators,
             String matchNo,
-            String reason
+            String reason,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<ChatRecord> recentMessages
     ) {
     }
 

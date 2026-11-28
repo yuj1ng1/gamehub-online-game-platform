@@ -12,6 +12,7 @@ import com.juwan.platform.common.util.TokenSigner.Role;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
 import com.juwan.platform.foundation.room.EngineDispatchResult.OutboundPacket;
 import com.juwan.platform.foundation.room.EngineDispatchResult.TargetScope;
+import com.juwan.platform.foundation.room.RoomContext.ChatRecord;
 import com.juwan.platform.foundation.room.RoomContext.Grace;
 import com.juwan.platform.foundation.room.RoomContext.Member;
 import com.juwan.platform.foundation.room.RoomNotifications.Reply;
@@ -564,10 +565,17 @@ public class RoomService {
             return admission(room, existing);
         }
         if (existing != null && existing.seatNo >= 0) {
-            throw new BizException(ErrorCode.ROOM_STATE_INVALID, "请先退出在座席位");
+            if (room.state == RoomState.PLAYING) {
+                throw new BizException(ErrorCode.ROOM_STATE_INVALID, "对局进行中不可切换至观战席");
+            }
+            // 至少保留一名在座成员，避免房内最后一人转观战导致无在座玩家而触发销毁或无房主悬空。
+            if (room.seats.size() <= 1) {
+                throw new BizException(ErrorCode.ROOM_STATE_INVALID, "房内至少需保留一名在座玩家");
+            }
         }
 
-        if (!invited) {
+        // 已在当前房间实例内的成员切换席位无需再次索要私有房密码。
+        if (!invited && existing == null) {
             checkPassword(
                     room,
                     actorId,
@@ -605,6 +613,9 @@ public class RoomService {
             seatNo = nextSeat(room);
         }
         long now = clock.millis();
+        List<ChatRecord> previousChats = existing == null
+                ? List.of()
+                : existing.recentChatSnapshot();
         if (existing != null) {
             detach(room, existing);
         }
@@ -614,12 +625,16 @@ public class RoomService {
                 seatNo,
                 now
         );
-        assignHost(room, "MEMBER_JOINED");
+        if (!previousChats.isEmpty()) {
+            member.copyChatHistory(previousChats);
+        }
+        String changeReason = existing != null ? "SEAT_SWITCHED" : "MEMBER_JOINED";
+        assignHost(room, changeReason);
         RoomStateMachine.recalculateReady(room);
         room.lastActionTs = now;
         notifications.stateChanged(
                 room,
-                "MEMBER_JOINED",
+                changeReason,
                 null
         );
         sync(
@@ -752,7 +767,7 @@ public class RoomService {
                 room,
                 member,
                 "ROOM_SNAPSHOT",
-                notifications.snapshot(room, null),
+                notifications.snapshotForMember(room, member),
                 reqId
         );
 
@@ -877,6 +892,8 @@ public class RoomService {
         long previousPhase = room.phaseEpoch();
         RoomStateMachine.transition(room, RoomState.PLAYING);
         room.lastActionTs = now;
+        Stream.concat(room.seats.values().stream(), room.spectators.values().stream())
+                .forEach(Member::clearSpectatorChatHistory);
 
         notifications.stateChanged(
                 room,
@@ -1100,6 +1117,8 @@ public class RoomService {
             seat.ready = false;
             seat.eliminated = false;
         }
+        Stream.concat(room.seats.values().stream(), room.spectators.values().stream())
+                .forEach(Member::clearSpectatorChatHistory);
         Member host = room.seats.get(room.hostActorId);
         if (host != null && !host.online()) {
             room.hostActorId = null;
@@ -1167,7 +1186,7 @@ public class RoomService {
 
         room.lastActionTs = now;
         boolean spectatorChannel = isolated && spectator;
-        ChatMessage message = new ChatMessage(
+        ChatRecord message = new ChatRecord(
                 UUID.randomUUID(),
                 spectatorChannel ? "SPECTATOR" : "PUBLIC",
                 principal.actorId(),
@@ -1544,17 +1563,6 @@ public class RoomService {
             String roomCode,
             String seatRole,
             RoomState roomState
-    ) {
-    }
-
-    private record ChatMessage(
-            UUID msgId,
-            String channel,
-            String senderActorId,
-            String nickname,
-            String avatarCode,
-            String content,
-            long ts
     ) {
     }
 

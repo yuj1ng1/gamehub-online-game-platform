@@ -66,7 +66,7 @@ async function dismiss() {
   </header>
   <div v-if="monitor" class="room-totals">
     <article class="panel">活跃房间 <strong class="tabular-numbers">{{ monitor.roomCount }} / 50</strong></article>
-    <article class="panel">在线会话 <strong class="tabular-numbers">{{ monitor.onlineSessions }} / 200</strong></article>
+    <article class="panel">在线人数 <strong class="tabular-numbers">{{ monitor.onlineSessions }} / 200</strong></article>
   </div>
   <section class="panel">
     <NSkeleton v-if="loading" height="145px" />

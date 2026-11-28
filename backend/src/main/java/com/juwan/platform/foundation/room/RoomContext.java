@@ -8,6 +8,9 @@ import com.juwan.platform.foundation.session.SessionEntry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /** 房间实例状态，读取或修改可变字段均须持有 room.lock。 */
 public final class RoomContext {
+
+    static final int CHAT_HISTORY_LIMIT = 100;
 
     final ReentrantLock lock = new ReentrantLock();
     final AtomicLong seq = new AtomicLong();
@@ -189,6 +194,7 @@ public final class RoomContext {
     static final class Member {
 
         final SessionEntry session;
+        final Deque<ChatRecord> chatHistory = new ArrayDeque<>();
         int seatNo;
         boolean ready;
         boolean eliminated;
@@ -207,6 +213,28 @@ public final class RoomContext {
             return grace == null;
         }
 
+        void recordChat(ChatRecord message) {
+            if (chatHistory.size() >= CHAT_HISTORY_LIMIT) {
+                chatHistory.removeFirst();
+            }
+            chatHistory.addLast(message);
+        }
+
+        void copyChatHistory(Collection<ChatRecord> source) {
+            chatHistory.clear();
+            for (ChatRecord item : source) {
+                recordChat(item);
+            }
+        }
+
+        void clearSpectatorChatHistory() {
+            chatHistory.removeIf(item -> "SPECTATOR".equals(item.channel()));
+        }
+
+        List<ChatRecord> recentChatSnapshot() {
+            return List.copyOf(chatHistory);
+        }
+
         ViewerIdentity viewer() {
             return new ViewerIdentity(
                     principal().actorId(),
@@ -214,6 +242,17 @@ public final class RoomContext {
                     seatNo
             );
         }
+    }
+
+    record ChatRecord(
+            UUID msgId,
+            String channel,
+            String senderActorId,
+            String nickname,
+            String avatarCode,
+            String content,
+            long ts
+    ) {
     }
 
     record Grace(String tokenId, long deadlineTs) {

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { GameSnapshot, MinesweeperProgress, MinesweeperSnapshot } from '../ws/gameProtocol'
-import type { Downstream, RoomSnapshot } from '../ws/protocol'
+import type { ChatMessage, Downstream, RoomSnapshot } from '../ws/protocol'
 import { useRoomStore } from './room'
 
 const ROOM_CODE = '384920'
@@ -170,4 +170,74 @@ test('300ms 扫雷进度广播穿插提前推高 lastSeq 时 GAME_SNAPSHOT 不�
   if (latest?.gameCode === 'MINESWEEPER') {
     assert.equal(latest.progress[0].revealedSafeCount, 50)
   }
+})
+
+test('刷新或重开同一房间实例时恢复近期聊天且跨局自动清除旧旁观消息', () => {
+  setActivePinia(createPinia())
+  const store = useRoomStore()
+  store.reset(ROOM_CODE)
+
+  const initialRoom = buildRoomSnapshot()
+  initialRoom.gameCode = 'UNDERCOVER'
+  initialRoom.seats[0].eliminated = true
+  store.apply(envelope('ROOM_SNAPSHOT', 10, initialRoom, 'c_1'))
+
+  store.apply(envelope('CHAT_MESSAGE', 11, {
+    msgId: 'm_pub_1',
+    channel: 'PUBLIC',
+    senderActorId: 'U_2',
+    nickname: '选手乙',
+    avatarCode: 'avatar_02',
+    content: '开局前公屏打招呼',
+    ts: 1_795_000_001_000,
+  }))
+  store.apply(envelope('CHAT_MESSAGE', 12, {
+    msgId: 'm_spec_1',
+    channel: 'SPECTATOR',
+    senderActorId: 'G_9',
+    nickname: '观战者',
+    avatarCode: 'avatar_03',
+    content: '旁观推理讨论',
+    ts: 1_795_000_002_000,
+  }))
+
+  // 模拟离开路由或刷新页面后重新进入同一房间实例，携带服务端 recentMessages 快照恢复
+  store.reset(ROOM_CODE)
+  const reconnectedRoom: RoomSnapshot = {
+    ...initialRoom,
+    recentMessages: [
+      {
+        msgId: 'm_pub_1',
+        channel: 'PUBLIC',
+        senderActorId: 'U_2',
+        nickname: '选手乙',
+        avatarCode: 'avatar_02',
+        content: '开局前公屏打招呼',
+        ts: 1_795_000_001_000,
+      },
+      {
+        msgId: 'm_spec_1',
+        channel: 'SPECTATOR',
+        senderActorId: 'G_9',
+        nickname: '观战者',
+        avatarCode: 'avatar_03',
+        content: '旁观推理讨论',
+        ts: 1_795_000_002_000,
+      },
+    ],
+  }
+  store.apply(envelope('ROOM_SNAPSHOT', 15, reconnectedRoom, 'c_2'))
+
+  // 处于卧底 PLAYING 且未匹配到本人存活席位时展示旁观频道消息，且恢复历史不虚增未读数
+  assert.equal(store.unread, 0)
+  assert.deepEqual(store.visibleMessages.map((item: ChatMessage) => item.msgId), ['m_spec_1'])
+
+  // 对局结束返回 WAITING 时切换回公屏频道，保留公屏历史并清理上一局旁观消息
+  const waitingRoom: RoomSnapshot = {
+    ...buildRoomSnapshot(null),
+    gameCode: 'UNDERCOVER',
+  }
+  store.apply(envelope('ROOM_STATE_CHANGED', 16, waitingRoom))
+  assert.equal(store.chatChannel, 'PUBLIC')
+  assert.deepEqual(store.visibleMessages.map((item: ChatMessage) => item.msgId), ['m_pub_1'])
 })

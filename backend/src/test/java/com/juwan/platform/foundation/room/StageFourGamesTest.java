@@ -156,6 +156,10 @@ class StageFourGamesTest {
         eliminated.reconnect();
         assertThat(eliminated.snapshot().path("myWord").asText()).isEmpty();
         assertThat(eliminated.snapshot().has("hasWord")).isFalse();
+        assertThat(eliminated.latest("ROOM_SNAPSHOT").path("recentMessages").findValuesAsText("content"))
+                .containsExactly("淘汰席讨论", "观战讨论");
+        spy.sync(game.roomCode());
+        assertThat(spy.latest("ROOM_SNAPSHOT").path("recentMessages")).isEmpty();
     }
 
     @Test

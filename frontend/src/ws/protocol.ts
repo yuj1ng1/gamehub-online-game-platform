@@ -29,6 +29,7 @@ export interface RoomSnapshot extends RoomRules {
   matchNo: string | null
   reason: string | null
   phaseDeadlineTs?: number | null
+  recentMessages?: ChatMessage[]
 }
 
 export interface ChatMessage {

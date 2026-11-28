@@ -1,11 +1,28 @@
 <script setup lang="ts">
-import { ArrowLeft, Copy, Gamepad2, LoaderCircle, LogOut, Wifi, WifiOff } from '@lucide/vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleUserRound,
+  Copy,
+  Crown,
+  Eye,
+  Gamepad2,
+  LoaderCircle,
+  LogOut,
+  Play,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Wifi,
+  WifiOff,
+} from '@lucide/vue'
 import { NButton, NModal, NSkeleton, useMessage } from 'naive-ui'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError, errorMessage } from '../api/http'
-import { getCurrentRoom, listGames } from '../api/room'
+import { enterRoom, getCurrentRoom, listGames } from '../api/room'
 import type { GameSummary, RoomRules } from '../api/room'
 import PlayerAvatar from '../components/identity/PlayerAvatar.vue'
 import MobileBottomDrawer from '../components/layout/MobileBottomDrawer.vue'
@@ -61,8 +78,33 @@ const minesweeper = computed(() => gameSnapshot.value?.gameCode === 'MINESWEEPER
 const game = computed(() => snapshot.value ? gameVisuals[snapshot.value.gameCode] : null)
 const actorId = computed(() => auth.session?.actorId ?? '')
 const mySeat = computed(() => snapshot.value?.seats.find((seat) => seat.actorId === actorId.value))
+const isHost = computed(() => Boolean(snapshot.value && snapshot.value.hostActorId === actorId.value))
+const isWaitingRoom = computed(() => snapshot.value?.state === 'WAITING' || snapshot.value?.state === 'READY')
+const waitingSeats = computed(() => {
+  const current = snapshot.value
+  if (!current) {
+    return []
+  }
+  return Array.from(
+    { length: current.maxPlayers },
+    (_, index) => current.seats.find((seat) => seat.seatNo === index),
+  )
+})
 const canInvite = computed(() => auth.role === 'USER' && !!mySeat.value
   && (snapshot.value?.state === 'WAITING' || snapshot.value?.state === 'READY'))
+const canJoinSeat = computed(() => Boolean(
+  snapshot.value
+  && !mySeat.value
+  && isWaitingRoom.value
+  && snapshot.value.seats.length < snapshot.value.maxPlayers,
+))
+const canOfferSpectate = computed(() => Boolean(
+  snapshot.value
+  && mySeat.value
+  && snapshot.value.state !== 'PLAYING'
+  && snapshot.value.allowSpectate
+  && snapshot.value.spectators.length < 6,
+))
 const phaseDeadline = computed(() => gomoku.value?.turnDeadlineTs
   ?? drawGuess.value?.deadlineTs
   ?? undercover.value?.stage.deadlineTs
@@ -97,6 +139,7 @@ const editingGame = shallowRef<GameSummary | null>(null)
 const editConfig = ref<RoomRules | null>(null)
 const leaveOpen = ref(false)
 const settlementOpen = ref(false)
+const switchingRole = ref(false)
 const pending = ref<string | null>(null)
 let pendingTimeout: number | undefined
 let syncRetryTimer: number | undefined
@@ -106,8 +149,8 @@ let settlementTimer: number | undefined
 let protectionMessage: ReturnType<typeof toast.info> | undefined
 
 const interacting = computed(() => Boolean(snapshot.value && auth.token && ws.status === 'ONLINE' && !room.syncing))
-const disabled = computed(() => !interacting.value || pending.value !== null)
-const leaveDisabled = computed(() => ws.status !== 'ONLINE' || pending.value !== null)
+const disabled = computed(() => !interacting.value || pending.value !== null || switchingRole.value)
+const leaveDisabled = computed(() => ws.status !== 'ONLINE' || pending.value !== null || switchingRole.value)
 const reconnecting = computed(() => ws.status === 'RECONNECTING')
 const canPlay = computed(() => !disabled.value && snapshot.value?.state === 'PLAYING'
   && !!mySeat.value && !mySeat.value.eliminated)
@@ -334,6 +377,20 @@ function saveRules() {
   }
 }
 
+async function switchRole(mode: 'join' | 'spectate') {
+  if (disabled.value) {
+    return
+  }
+  switchingRole.value = true
+  try {
+    await enterRoom(code.value, mode)
+  } catch (error) {
+    toast.warning(errorMessage(error))
+  } finally {
+    switchingRole.value = false
+  }
+}
+
 async function copyRoomCode() {
   try {
     if (navigator.clipboard) {
@@ -507,6 +564,138 @@ function returnToLobby(prefill = false) {
           :disabled="!canPlay"
           :send="sendGameCommand"
         />
+        <div v-else-if="mobile && snapshot && game && isWaitingRoom" class="mobile-waiting-stage">
+          <div class="waiting-hero">
+            <div class="stage-icon compact-icon">
+              <component :is="game.icon" :size="30" aria-hidden="true" />
+            </div>
+            <div class="waiting-copy">
+              <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
+              <p v-if="snapshot.state === 'READY'">
+                {{ isHost ? '全员已准备就绪，可立即开始游戏。' : '等待房主发起开局…' }}
+              </p>
+              <p v-else-if="mySeat && !isHost">
+                {{ mySeat.ready ? '你已准备，等待其他玩家就绪…' : '点击下方按钮即可准备开局。' }}
+              </p>
+              <p v-else-if="isHost">等待在线人数与非房主玩家准备满足开局条件。</p>
+              <p v-else>你正在观战席，等待房主发起开局。</p>
+            </div>
+          </div>
+
+          <ol class="mobile-seat-list" aria-label="在座准备状态">
+            <li v-for="(seat, index) in waitingSeats" :key="index" class="mobile-seat-row">
+              <span class="mobile-seat-no tabular-numbers">{{ index + 1 }}</span>
+              <template v-if="seat">
+                <PlayerAvatar :code="seat.avatarCode" :size="30" />
+                <span class="mobile-seat-name" :title="seat.nickname">
+                  {{ seat.nickname }}<small v-if="seat.actorId === actorId">（你）</small>
+                </span>
+                <span
+                  v-if="seat.actorId === snapshot.hostActorId"
+                  class="mobile-host-crown"
+                  aria-label="房主"
+                  title="房主"
+                >
+                  <Crown :size="16" aria-hidden="true" />
+                </span>
+                <span v-if="seat.connectionStatus === 'OFFLINE_GRACE'" class="seat-pill warning tabular-numbers">
+                  重连中 {{ graceSeconds(seat.actorId) }}s
+                </span>
+                <span v-else-if="seat.actorId === snapshot.hostActorId" class="seat-pill host-pill">房主</span>
+                <span v-else class="seat-pill" :class="{ ready: seat.ready }">
+                  {{ seat.ready ? '已准备' : '未准备' }}
+                </span>
+              </template>
+              <template v-else>
+                <CircleUserRound :size="30" stroke-width="1.3" class="mobile-empty-avatar" aria-hidden="true" />
+                <NButton
+                  v-if="canInvite"
+                  size="small"
+                  quaternary
+                  type="primary"
+                  :disabled="disabled"
+                  @click="social.mode = 'invite'"
+                >
+                  <template #icon><Plus :size="15" aria-hidden="true" /></template>
+                  邀请好友
+                </NButton>
+                <NButton
+                  v-else-if="canJoinSeat"
+                  size="small"
+                  quaternary
+                  type="primary"
+                  :disabled="disabled"
+                  @click="switchRole('join')"
+                >
+                  <template #icon><ArrowRight :size="15" aria-hidden="true" /></template>
+                  入座
+                </NButton>
+                <span v-else class="mobile-empty-text">空座位</span>
+              </template>
+            </li>
+          </ol>
+
+          <div v-if="isHost" class="mobile-stage-actions">
+            <NButton secondary class="stage-action-btn" :disabled="disabled" @click="openRules">
+              <template #icon><SlidersHorizontal :size="17" aria-hidden="true" /></template>
+              修改规则
+            </NButton>
+            <NButton
+              type="primary"
+              class="stage-action-btn"
+              :disabled="disabled || snapshot.state !== 'READY'"
+              @click="sendAction('ROOM_START_GAME', {})"
+            >
+              <template #icon><Play :size="17" aria-hidden="true" /></template>
+              开始游戏
+            </NButton>
+          </div>
+          <NButton
+            v-else-if="mySeat"
+            type="primary"
+            block
+            class="stage-action-btn"
+            :secondary="mySeat.ready"
+            :disabled="disabled"
+            @click="sendAction('ROOM_READY_SET', { ready: !mySeat.ready })"
+          >
+            <template v-if="mySeat.ready" #icon><Check :size="18" aria-hidden="true" /></template>
+            {{ mySeat.ready ? '已准备 · 点击取消' : '立即准备' }}
+          </NButton>
+          <div v-else class="mobile-spectating-group">
+            <p class="mobile-spectating-tip tabular-numbers">
+              当前处于观战席（{{ snapshot.spectators.length }}/6）
+            </p>
+            <NButton
+              v-if="canJoinSeat"
+              type="primary"
+              block
+              class="stage-action-btn"
+              :disabled="disabled"
+              @click="switchRole('join')"
+            >
+              <template #icon><ArrowRight :size="18" aria-hidden="true" /></template>
+              加入对战席
+            </NButton>
+          </div>
+
+          <span
+            v-if="canOfferSpectate"
+            class="mobile-switch-wrap"
+            :title="snapshot.seats.length <= 1 ? '房内至少需保留 1 名在座玩家' : undefined"
+          >
+            <NButton
+              secondary
+              block
+              class="mobile-switch-btn"
+              :disabled="disabled || snapshot.seats.length <= 1"
+              @click="switchRole('spectate')"
+            >
+              <template #icon><Eye :size="16" aria-hidden="true" /></template>
+              转为观战
+            </NButton>
+          </span>
+        </div>
         <div v-else-if="snapshot && game" class="stage-content">
           <div class="stage-icon"><component :is="game.icon" :size="44" aria-hidden="true" /></div>
           <h2>{{ snapshot.state === 'READY' ? '全员就绪' : game.name }}</h2>
@@ -539,6 +728,7 @@ function returnToLobby(prefill = false) {
           @edit="openRules"
           @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
           @invite="social.mode = 'invite'"
+          @switch-role="switchRole"
         />
       </section>
       <NSkeleton v-else height="224px" />
@@ -553,8 +743,50 @@ function returnToLobby(prefill = false) {
         :unread="room.unread"
         :latest="room.visibleMessages.at(-1)"
         :chat-label="chatLabel"
+        :seat-count="`${snapshot.seats.length}/${snapshot.maxPlayers}`"
         @chat-visible="room.showChat($event)"
       >
+        <template #quick-action>
+          <NButton
+            v-if="isWaitingRoom && isHost"
+            type="primary"
+            class="quick-room-btn"
+            :disabled="disabled || snapshot.state !== 'READY'"
+            @click="sendAction('ROOM_START_GAME', {})"
+          >
+            开始游戏
+          </NButton>
+          <NButton
+            v-else-if="isWaitingRoom && mySeat"
+            type="primary"
+            class="quick-room-btn"
+            :secondary="mySeat.ready"
+            :disabled="disabled"
+            @click="sendAction('ROOM_READY_SET', { ready: !mySeat.ready })"
+          >
+            {{ mySeat.ready ? '取消准备' : '准备' }}
+          </NButton>
+          <NButton
+            v-else-if="canJoinSeat"
+            type="primary"
+            class="quick-room-btn"
+            :disabled="disabled"
+            @click="switchRole('join')"
+          >
+            加入对战
+          </NButton>
+          <NButton
+            v-else-if="snapshot.state === 'SETTLING' && isHost"
+            type="primary"
+            secondary
+            class="quick-room-btn"
+            :disabled="disabled"
+            @click="sendAction('ROOM_RETURN_WAITING', {})"
+          >
+            <template #icon><RotateCcw :size="16" aria-hidden="true" /></template>
+            返回等待
+          </NButton>
+        </template>
         <template #seats>
           <SeatList
             :snapshot="snapshot"
@@ -567,6 +799,7 @@ function returnToLobby(prefill = false) {
             @edit="openRules"
             @return-waiting="sendAction('ROOM_RETURN_WAITING', {})"
             @invite="social.mode = 'invite'"
+            @switch-role="switchRole"
           />
         </template>
         <template #chat="{ focusChanged }">
@@ -854,6 +1087,160 @@ function returnToLobby(prefill = false) {
   color: var(--game-accent);
   background: var(--bg-surface);
   border-radius: var(--radius-modal);
+}
+
+.mobile-waiting-stage {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--game-surface, var(--bg-muted));
+  border-radius: var(--radius-card);
+}
+
+.waiting-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.compact-icon {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  margin-bottom: 0;
+  border-radius: var(--radius-card);
+}
+
+.waiting-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.waiting-copy p {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mobile-seat-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mobile-seat-row {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.mobile-seat-no {
+  width: 14px;
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.mobile-seat-name {
+  min-width: 0;
+  overflow: hidden;
+  margin-right: auto;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-seat-name small,
+.mobile-empty-text {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.mobile-host-crown {
+  display: inline-flex;
+  flex: none;
+  color: #a16207;
+}
+
+.mobile-empty-avatar {
+  flex: none;
+  color: #64748b;
+}
+
+.seat-pill {
+  flex: none;
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.seat-pill.ready {
+  color: #166534;
+  background: var(--status-success-soft);
+}
+
+.seat-pill.host-pill {
+  color: var(--color-primary-active);
+  background: var(--color-primary-soft);
+}
+
+.seat-pill.warning {
+  color: #854d0e;
+  background: var(--status-warning-soft);
+}
+
+.mobile-stage-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mobile-stage-actions .stage-action-btn {
+  flex: 1;
+}
+
+.stage-action-btn {
+  min-height: 48px;
+  font-weight: 650;
+}
+
+.mobile-spectating-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mobile-spectating-tip {
+  padding: 8px 12px;
+  color: #075985;
+  background: var(--channel-spectator-soft);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  text-align: center;
+}
+
+.mobile-switch-wrap {
+  display: block;
+}
+
+.mobile-switch-btn,
+.quick-room-btn {
+  min-height: 44px;
+  font-weight: 650;
+}
+
+.quick-room-btn {
+  flex: none;
 }
 
 .stage-mask {
