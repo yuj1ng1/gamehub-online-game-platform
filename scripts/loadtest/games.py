@@ -4,7 +4,7 @@ import asyncio
 import time
 from uuid import uuid4
 
-from transport import RunError, progress_key
+from transport import MINES_THROTTLE_MS, RunError
 
 DRAW_INTERVAL = 0.04
 GUESS_INTERVAL = 3.0
@@ -22,6 +22,10 @@ class GameRoom:
         self.host = players[0]
         self.by_actor = {player.actor: player for player in players}
         self.host.observe_workload = True
+        if game == "MINESWEEPER":
+            for index, player in enumerate(players):
+                players[(index + 1) % len(players)].observed_mines_actors.add(player.actor)
+        self.mine_throttle_probed = False
         self.name = name
         self.code = None
         self.instance = None
@@ -130,7 +134,7 @@ class GameRoom:
             await actor.send(
                 "GAME_CMD",
                 {"cmd": "PLACE_STONE", "matchNo": match, "x": x, "y": y},
-                measurement=(receiver, "stone", ("stone", step + 1)),
+                measurement=(receiver, "stone"),
             )
             await self.host.wait_state(
                 lambda: not self.playing(match) or game["stepCount"] > step, "五子棋落子",
@@ -139,10 +143,10 @@ class GameRoom:
                 await self.chat(actor, receiver)
 
     async def chat(self, sender, receiver):
-        # 同房收件端用唯一正文关联事件。前缀避开正常词库与敏感词。
+        # 使用有随机后缀的文本，避开正常词库与敏感词。
         content = "load_" + uuid4().hex[:18]
         await sender.send(
-            "CHAT_SEND", {"content": content}, measurement=(receiver, "chat", ("chat", content)),
+            "CHAT_SEND", {"content": content}, measurement=(receiver, "chat"),
         )
 
     async def draw_guess(self, match):
@@ -188,7 +192,7 @@ class GameRoom:
             await drawer.send(
                 "GAME_CMD",
                 payload,
-                measurement=(guessers[0], "stroke", ("stroke", stroke, batch * DRAW_POINTS)),
+                measurement=(guessers[0], "stroke"),
             )
             if time.monotonic() >= next_guess:
                 await asyncio.gather(*(self.chat(guesser, drawer) for guesser in guessers))
@@ -248,8 +252,10 @@ class GameRoom:
                 tasks.create_task(self.mine_player(player, receiver, match, index))
 
     async def mine_player(self, player, receiver, match, index):
-        evidence = player.evidence
         await asyncio.sleep(index * MINE_INTERVAL / len(self.players))
+        if index == 0 and player.evidence.measuring and not self.mine_throttle_probed:
+            self.mine_throttle_probed = True
+            await self.probe_mine_throttle(player, receiver, match)
         turn = 0
         while self.playing(match):
             now = player.server_now_ms()
@@ -263,33 +269,46 @@ class GameRoom:
                 await asyncio.sleep(MINE_INTERVAL)
                 continue
             turn += 1
-            cmd, x, y = step
-            req = uuid4().hex
-            reply = player.watch(lambda frame: frame.get("reqId") == req and (
-                frame["type"] == "ERROR_ACK" or (
-                    frame["type"] == "GAME_EVENT" and
-                    frame["data"].get("eventType") == "MINESWEEPER_CELLS_CHANGED"
-                )
-            ))
-            started = time.perf_counter()
-            observing = evidence.measuring
-            snapshots = {}
-            if observing:
-                receiver.public_progress[player.actor] = snapshots
-                evidence.sent["mines_public_progress"] += 1
-            try:
-                await player.send(
-                    "GAME_CMD", {"cmd": cmd, "x": x, "y": y, "matchNo": match}, request_id=req,
-                )
-                response, _ = await player.await_frame(reply, "扫雷格子回执", timeout=5)
-                await asyncio.sleep(max(0, started + MINE_INTERVAL - time.perf_counter()))
-                if observing and "progress" in response:
-                    evidence.actions["MINESWEEPER_" + cmd] += 1
-                    received = snapshots.get(progress_key(response["progress"]))
-                    if received is not None:
-                        evidence.ws["mines_public_progress"].append((received - started) * 1000)
-            finally:
-                receiver.public_progress.pop(player.actor, None)
+            started = time.monotonic()
+            await self.mine_command(player, match, step)
+            await asyncio.sleep(max(0, started + MINE_INTERVAL - time.monotonic()))
+
+    async def mine_command(self, player, match, step):
+        cmd, x, y = step
+        req = uuid4().hex
+        reply = player.watch(lambda frame: frame.get("reqId") == req and (
+            frame["type"] == "ERROR_ACK" or (
+                frame["type"] == "GAME_EVENT"
+                and frame["data"].get("eventType") == "MINESWEEPER_CELLS_CHANGED"
+            )
+        ))
+        observing = player.evidence.measuring
+        await player.send(
+            "GAME_CMD", {"cmd": cmd, "x": x, "y": y, "matchNo": match}, request_id=req,
+        )
+        response, _ = await player.await_frame(reply, "扫雷格子回执", timeout=5)
+        if "progress" not in response:
+            raise RunError("扫雷格子操作被服务端拒绝")
+        if observing:
+            player.evidence.actions["MINESWEEPER_" + cmd] += 1
+        return response["progress"]
+
+    async def probe_mine_throttle(self, player, receiver, match):
+        # 由同一选手短时间落三枚旗。对端应收到第一笔和合并后的最后一笔。
+        board = player.game["myBoard"]
+        start = (board["startX"], board["startY"])
+        cells = [
+            ("TOGGLE_FLAG", x, y) for y, row in enumerate(board["cells"]) for x, cell in enumerate(row)
+            if cell["state"] == "HIDDEN" and (x, y) != start
+        ][:3]
+        public_updates = []
+        receiver.public_progress[player.actor] = public_updates
+        try:
+            private_updates = await asyncio.gather(*(self.mine_command(player, match, cell) for cell in cells))
+            await asyncio.sleep(2 * MINES_THROTTLE_MS / 1000)
+            player.evidence.mines.probe(private_updates, public_updates)
+        finally:
+            del receiver.public_progress[player.actor]
 
 
 def mine_action(board, mine_hits, turn):

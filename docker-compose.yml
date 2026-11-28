@@ -1,7 +1,15 @@
+# 为三个服务限制 Docker 标准输出日志占用，应用文件日志仍由 Logback 轮转。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
   mysql:
     image: mysql:8.0.36
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
@@ -37,6 +45,7 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       mysql:
         condition: service_healthy
@@ -65,7 +74,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'
+          wget -qO- http://127.0.0.1:8081/actuator/health | grep -q '"status":"UP"'
       interval: 15s
       timeout: 5s
       retries: 6
@@ -76,6 +85,7 @@ services:
       context: .
       dockerfile: nginx/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       backend:
         condition: service_healthy

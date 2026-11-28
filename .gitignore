@@ -1,23 +1,23 @@
 # Office 临时锁文件
-~$*.docx
-~$*.xlsx
-~$*.pptx
+**/~$*.docx
+**/~$*.xlsx
+**/~$*.pptx
 
 # 本地环境与密钥
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
 .envrc
-*.pem
-*.key
+**/*.pem
+**/*.key
 *.p12
 *.jks
-nginx/certs/
+**/nginx/certs/**
 
 # 编译产物与前端依赖
-/backend/target/
-/frontend/node_modules/
-/frontend/dist/
+**/target/**
+**/node_modules/**
+**/dist/**
 /frontend/.vite/
 *.tsbuildinfo
 __pycache__/

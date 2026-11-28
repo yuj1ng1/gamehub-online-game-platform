@@ -4,14 +4,21 @@
 !nginx/
 !nginx/Dockerfile
 
-**/.env*
+**/~$*.docx
+**/~$*.xlsx
+**/~$*.pptx
+**/.env
+**/.env.*
+!.env.example
+**/.envrc
 **/.git
-**/node_modules
-**/dist
+**/target/**
+**/node_modules/**
+**/dist/**
 **/.vite
 **/*.log
 **/*.key
 **/*.pem
 **/*.p12
 **/*.jks
-nginx/certs/
+**/nginx/certs/**

@@ -4,9 +4,19 @@
 !src/main/
 !src/main/**
 
-**/.env*
+**/~$*.docx
+**/~$*.xlsx
+**/~$*.pptx
+**/.env
+**/.env.*
+!.env.example
+**/.envrc
 **/.git
 **/*.key
 **/*.pem
 **/*.p12
 **/*.jks
+**/nginx/certs/**
+**/target/**
+**/node_modules/**
+**/dist/**
