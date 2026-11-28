@@ -51,7 +51,7 @@ class AuthServiceTest {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
     private final ObjectMapper json = new ObjectMapper();
     private final RoomService rooms = mock(RoomService.class);
-    private final SessionRegistry sessions = new SessionRegistry(clock);
+    private final SessionRegistry sessions = new SessionRegistry(clock, 200);
     private final TokenSigner signer = new TokenSigner(
             json,
             "test-only-token-secret-not-for-deployment",

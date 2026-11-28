@@ -2,8 +2,9 @@ package com.juwan.platform.foundation.ws;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -13,16 +14,18 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 /** 将房间锁内入队与实际网络写入分离，单连接按入队顺序发送。 */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class WsOutboundRouter {
 
     public static final int MAX_INBOUND_BYTES = 64 * 1024;
@@ -34,6 +37,30 @@ public class WsOutboundRouter {
 
     private final ObjectMapper mapper;
     private final ExecutorService writers = Executors.newVirtualThreadPerTaskExecutor();
+    private final Timer dispatchTimer;
+    private final ThreadLocal<DispatchTiming> dispatchTiming = new ThreadLocal<>();
+
+    public WsOutboundRouter(ObjectMapper mapper, MeterRegistry meters) {
+        this.mapper = mapper;
+        int[] boundariesMs = {1, 2, 4, 8, 12, 16, 20, 30, 50, 100, 200, 500, 1000, 3000};
+        dispatchTimer = Timer.builder("juwan.ws.receive.to.enqueue")
+                .description("从收到 WS 指令到它的最后一条实时消息进入出站队列")
+                .serviceLevelObjectives(Arrays.stream(boundariesMs).mapToObj(Duration::ofMillis)
+                        .toArray(Duration[]::new))
+                .register(meters);
+    }
+
+    void beginDispatch(long receivedNanos) {
+        dispatchTiming.set(new DispatchTiming(receivedNanos));
+    }
+
+    void endDispatch() {
+        DispatchTiming timing = dispatchTiming.get();
+        dispatchTiming.remove();
+        if (timing != null && timing.enqueued) {
+            dispatchTimer.record(timing.lastEnqueueNanos - timing.receivedNanos, TimeUnit.NANOSECONDS);
+        }
+    }
 
     public Connection wrap(WebSocketSession socket) {
         if (socket instanceof NativeWebSocketSession nativeSocket) {
@@ -60,7 +87,15 @@ public class WsOutboundRouter {
             return;
         }
         try {
-            target.offer(new TextMessage(mapper.writeValueAsBytes(envelope)));
+            boolean accepted = target.offer(new TextMessage(mapper.writeValueAsBytes(envelope)));
+            if (accepted && ("CHAT_MESSAGE".equals(envelope.type()) || "GAME_EVENT".equals(envelope.type()))) {
+                DispatchTiming timing = dispatchTiming.get();
+                if (timing != null) {
+                    // 同一指令可能向多人入队。取最后一次成功入队，定时广播则不在此调用栈内。
+                    timing.lastEnqueueNanos = System.nanoTime();
+                    timing.enqueued = true;
+                }
+            }
         } catch (JsonProcessingException exception) {
             log.error(
                     "实时消息序列化失败，事件={}，异常类型={}",
@@ -74,6 +109,17 @@ public class WsOutboundRouter {
     @PreDestroy
     void stop() {
         writers.shutdown();
+    }
+
+    private static final class DispatchTiming {
+
+        private final long receivedNanos;
+        private long lastEnqueueNanos;
+        private boolean enqueued;
+
+        private DispatchTiming(long receivedNanos) {
+            this.receivedNanos = receivedNanos;
+        }
     }
 
     /** 单连接有界出站队列，只有写线程执行 WebSocket 网络 I/O。 */
@@ -97,20 +143,22 @@ public class WsOutboundRouter {
             return socket.isOpen();
         }
 
-        private synchronized void offer(TextMessage message) {
+        private synchronized boolean offer(TextMessage message) {
             if (closeStatus != null || writers.isShutdown()) {
-                return;
+                return false;
             }
 
             if (pendingBytes + message.getPayloadLength() > OUTBOX_LIMIT) {
                 pending.clear();
                 pendingBytes = 0;
                 closeStatus = SLOW_CONNECTION;
-            } else {
-                pending.addLast(message);
-                pendingBytes += message.getPayloadLength();
+                startDrain();
+                return false;
             }
+            pending.addLast(message);
+            pendingBytes += message.getPayloadLength();
             startDrain();
+            return true;
         }
 
         public synchronized void close(CloseStatus status) {

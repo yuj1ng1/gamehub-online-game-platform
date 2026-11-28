@@ -2,7 +2,7 @@ package com.juwan.platform.foundation.room;
 
 import com.juwan.platform.common.api.ErrorCode;
 import com.juwan.platform.common.exception.BizException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -12,17 +12,28 @@ import java.util.regex.Pattern;
 
 /** 注册最多 50 个实例，建房申请与房间初始化作为一次分配。 */
 @Component
-@RequiredArgsConstructor
 public class RoomPool {
 
-    private static final int CAPACITY = 50;
+    private static final int MAX_CAPACITY = 50;
     private static final Pattern ROOM_CODE = Pattern.compile("[1-9][0-9]{5}");
 
     private final RoomCodePool codes;
+    private final int capacity;
     private final ConcurrentHashMap<String, RoomContext> rooms = new ConcurrentHashMap<>();
 
+    public RoomPool(
+            RoomCodePool codes,
+            @Value("${app.max-rooms:50}") int capacity
+    ) {
+        if (capacity < 1 || capacity > MAX_CAPACITY) {
+            throw new IllegalArgumentException("app.max-rooms 须在 1~50 之间");
+        }
+        this.codes = codes;
+        this.capacity = capacity;
+    }
+
     synchronized RoomContext create(Function<String, RoomContext> initializer) {
-        if (rooms.size() >= CAPACITY) {
+        if (rooms.size() >= capacity) {
             throw new BizException(ErrorCode.ROOM_CAPACITY_FULL);
         }
 

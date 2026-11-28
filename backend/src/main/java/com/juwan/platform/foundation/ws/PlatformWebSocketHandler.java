@@ -59,6 +59,7 @@ public class PlatformWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        long receivedNanos = System.nanoTime();
         Connection connection = connection(session);
         if (connection == null) {
             return;
@@ -80,17 +81,27 @@ public class PlatformWebSocketHandler extends TextWebSocketHandler {
             if (principal == null) {
                 throw new BizException(ErrorCode.UNAUTHORIZED);
             }
-            sessions.onMessage(
-                    principal,
-                    connection,
-                    entry -> {
-                        if (inbound.type().equals("PING")) {
-                            pong(connection, inbound.reqId());
-                            return;
+            boolean measure = inbound.type().equals("CHAT_SEND") || inbound.type().equals("GAME_CMD");
+            if (measure) {
+                outbound.beginDispatch(receivedNanos);
+            }
+            try {
+                sessions.onMessage(
+                        principal,
+                        connection,
+                        entry -> {
+                            if (inbound.type().equals("PING")) {
+                                pong(connection, inbound.reqId());
+                                return;
+                            }
+                            rooms.command(entry, inbound);
                         }
-                        rooms.command(entry, inbound);
-                    }
-            );
+                );
+            } finally {
+                if (measure) {
+                    outbound.endDispatch();
+                }
+            }
         } catch (JsonProcessingException exception) {
             reject(
                     connection,

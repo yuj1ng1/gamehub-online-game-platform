@@ -1,0 +1,12 @@
+**
+!pom.xml
+!src/
+!src/main/
+!src/main/**
+
+**/.env*
+**/.git
+**/*.key
+**/*.pem
+**/*.p12
+**/*.jks

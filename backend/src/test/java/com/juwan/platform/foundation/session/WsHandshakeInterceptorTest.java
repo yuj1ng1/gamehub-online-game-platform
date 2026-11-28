@@ -47,7 +47,7 @@ class WsHandshakeInterceptorTest {
     private Instant now = Instant.parse("2026-11-25T08:00:00Z");
     private final ObjectMapper json = new ObjectMapper();
     private final RoomService rooms = mock(RoomService.class);
-    private final SessionRegistry sessions = new SessionRegistry(clock);
+    private final SessionRegistry sessions = new SessionRegistry(clock, 200);
     private final SessionService lifecycle = new SessionService(
             sessions,
             rooms,

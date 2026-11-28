@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  shutdown: graceful
+  # 限流只接受 ClientAddress 对直连代理的显式校验。
+  forward-headers-strategy: none
+
+app:
+  max-rooms: ${APP_MAX_ROOMS:50}
+  max-sessions: ${APP_MAX_SESSIONS:200}
+  trusted-proxy-addresses: "${APP_TRUSTED_PROXY_ADDRESSES:}"
+
+logging:
+  file:
+    path: /app/logs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

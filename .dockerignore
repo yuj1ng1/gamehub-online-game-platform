@@ -1,0 +1,17 @@
+**
+!frontend/
+!frontend/**
+!nginx/
+!nginx/Dockerfile
+
+**/.env*
+**/.git
+**/node_modules
+**/dist
+**/.vite
+**/*.log
+**/*.key
+**/*.pem
+**/*.p12
+**/*.jks
+nginx/certs/

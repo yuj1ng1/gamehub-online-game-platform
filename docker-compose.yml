@@ -1,0 +1,107 @@
+services:
+  mysql:
+    image: mysql:8.0.36
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=256M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=100
+      - --performance-schema=OFF
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-juwan_game}
+      MYSQL_USER: ${MYSQL_USER:-juwan_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请设置 MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/src/main/resources/db/data-init.sql:/docker-entrypoint-initdb.d/02-data-init.sql:ro
+    networks:
+      - juwan-internal
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER"
+          "$$MYSQL_DATABASE" -Nse 'SELECT COUNT(*) FROM game_catalog' | grep -qx 4
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: >-
+        jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-juwan_game}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-juwan_app}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?请设置 MYSQL_PASSWORD}
+      APP_TOKEN_SECRET: ${APP_TOKEN_SECRET:?请设置 APP_TOKEN_SECRET}
+      APP_ADMIN_INIT_USERNAME: ${APP_ADMIN_INIT_USERNAME:?请设置 APP_ADMIN_INIT_USERNAME}
+      APP_ADMIN_INIT_PASSWORD: ${APP_ADMIN_INIT_PASSWORD:?请设置 APP_ADMIN_INIT_PASSWORD}
+      APP_ALLOWED_ORIGIN: ${APP_ALLOWED_ORIGIN:?请设置 APP_ALLOWED_ORIGIN}
+      APP_MAX_ROOMS: ${APP_MAX_ROOMS:-50}
+      APP_MAX_SESSIONS: ${APP_MAX_SESSIONS:-200}
+      APP_TRUSTED_PROXY_ADDRESSES: ${APP_TRUSTED_PROXY_ADDRESSES:-172.30.60.10}
+      APP_TESTING_FIXTURE_ENABLED: "false"
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx640m -XX:MaxMetaspaceSize=160m -XX:+UseG1GC -Dfile.encoding=UTF-8}
+    volumes:
+      - backend_logs:/app/logs
+    networks:
+      - juwan-internal
+    mem_limit: 900m
+    stop_grace_period: 45s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    networks:
+      juwan-internal:
+        ipv4_address: 172.30.60.10
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  mysql_data:
+  backend_logs:
+
+networks:
+  juwan-internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.60.0/24

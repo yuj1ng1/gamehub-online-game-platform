@@ -48,7 +48,7 @@ class StageThreeGamesTest {
     private final ObjectMapper json = new ObjectMapper();
     private final TestClock clock = new TestClock();
     private final ManualTimers timers = new ManualTimers(clock);
-    private final RoomPool pool = new RoomPool(new RoomCodePool(clock));
+    private final RoomPool pool = new RoomPool(new RoomCodePool(clock), 50);
     private final GameCatalog catalog = mock(GameCatalog.class);
     private final MatchSequenceMapper sequence = mock(MatchSequenceMapper.class);
     private final WsOutboundRouter outbound = mock(WsOutboundRouter.class);
@@ -76,7 +76,7 @@ class StageThreeGamesTest {
             },
             List.of(new GomokuEngine(json), new DrawGuessEngine(() -> stock, json))
     );
-    private final SessionRegistry sessions = new SessionRegistry(clock);
+    private final SessionRegistry sessions = new SessionRegistry(clock, 200);
     private final SessionService lifecycle = new SessionService(
             sessions,
             rooms,

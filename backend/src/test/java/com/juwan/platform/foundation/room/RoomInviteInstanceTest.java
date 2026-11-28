@@ -30,7 +30,7 @@ class RoomInviteInstanceTest {
         ObjectMapper json = new ObjectMapper();
         RoomCodePool codes = mock(RoomCodePool.class);
         when(codes.acquire()).thenReturn("123456");
-        RoomPool pool = new RoomPool(codes);
+        RoomPool pool = new RoomPool(codes, 50);
         RoomRules.Settings settings = new RoomRules.Settings(
                 "测试房间",
                 true,

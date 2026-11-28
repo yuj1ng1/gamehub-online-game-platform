@@ -16,6 +16,7 @@ import com.juwan.platform.foundation.session.SessionService;
 import com.juwan.platform.foundation.session.WsHandshakeInterceptor;
 import com.juwan.platform.foundation.ws.PlatformWebSocketHandler;
 import com.juwan.platform.foundation.ws.WsOutboundRouter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -55,10 +56,10 @@ class StageTwoFoundationTest {
 
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     private final MutableClock clock = new MutableClock();
-    private final RoomPool pool = new RoomPool(new RoomCodePool(clock));
+    private final RoomPool pool = new RoomPool(new RoomCodePool(clock), 50);
     private final RoomSchedulerRegistry timers = new RoomSchedulerRegistry(clock);
     private final SensitiveWordDfaFilter words = new SensitiveWordDfaFilter(List.of("bad", "adword"));
-    private final WsOutboundRouter outbound = new WsOutboundRouter(json);
+    private final WsOutboundRouter outbound = new WsOutboundRouter(json, new SimpleMeterRegistry());
     private final GameCatalog catalog = mock(GameCatalog.class);
     private final List<Object> published = new ArrayList<>();
     private final StubEngine stub = new StubEngine();
@@ -79,7 +80,7 @@ class StageTwoFoundationTest {
             (ApplicationEventPublisher) published::add,
             List.of(stub)
     );
-    private final SessionRegistry sessions = new SessionRegistry(clock);
+    private final SessionRegistry sessions = new SessionRegistry(clock, 200);
     private final SessionService lifecycle = new SessionService(
             sessions,
             rooms,

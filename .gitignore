@@ -12,6 +12,7 @@
 *.key
 *.p12
 *.jks
+nginx/certs/
 
 # 编译产物与前端依赖
 /backend/target/
@@ -19,6 +20,7 @@
 /frontend/dist/
 /frontend/.vite/
 *.tsbuildinfo
+__pycache__/
 coverage/
 
 # 运行日志与本地测试数据库

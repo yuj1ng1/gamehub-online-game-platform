@@ -5,7 +5,7 @@ import com.juwan.platform.common.exception.BizException;
 import com.juwan.platform.common.util.TokenSigner.TokenClaims;
 import com.juwan.platform.foundation.auth.ActorPrincipal;
 import com.juwan.platform.foundation.session.SessionEntry.ConnectionStatus;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -19,12 +19,12 @@ import java.util.stream.IntStream;
 
 /** 保存当前凭证代次，原子分配最多 200 个联机名额。 */
 @Component
-@RequiredArgsConstructor
 public class SessionRegistry {
 
-    private static final int CAPACITY = 200;
+    private static final int MAX_CAPACITY = 200;
 
     private final Clock clock;
+    private final int capacity;
     // 已登记条目先持身份锁再改名额。admission 内不等待身份锁或房间锁。
     private final Object admission = new Object();
     private final ConcurrentHashMap<String, SessionEntry> entries = new ConcurrentHashMap<>();
@@ -32,6 +32,17 @@ public class SessionRegistry {
             .mapToObj(index -> new ReentrantLock())
             .toList();
     private int occupiedSlots;
+
+    public SessionRegistry(
+            Clock clock,
+            @Value("${app.max-sessions:200}") int capacity
+    ) {
+        if (capacity < 1 || capacity > MAX_CAPACITY) {
+            throw new IllegalArgumentException("app.max-sessions 须在 1~200 之间");
+        }
+        this.clock = clock;
+        this.capacity = capacity;
+    }
 
     SessionEntry admit(ActorPrincipal principal, boolean unique) {
         synchronized (admission) {
@@ -185,7 +196,7 @@ public class SessionRegistry {
     }
 
     private void takeSlot() {
-        if (occupiedSlots >= CAPACITY) {
+        if (occupiedSlots >= capacity) {
             throw new BizException(ErrorCode.SESSION_CAPACITY_FULL);
         }
         occupiedSlots++;
