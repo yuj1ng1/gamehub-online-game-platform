@@ -1,9 +1,13 @@
 """核对客户端与服务端压测报告的验收条件。"""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from run import ROOMS, SESSIONS, Scenario
+from reporting import git_commit_sha
+from run import ROOMS, SESSIONS, Scenario, parse_args
 from server_metrics import covers_window, joint_report
 from transport import Broadcast, BroadcastEvidence, MinesweeperThrottle, RequestTiming
 
@@ -127,6 +131,38 @@ class MinesweeperTest(unittest.TestCase):
         self.assertEqual(2, result["bursts_within_limit"])
         self.assertEqual(1, result["bursts_coalesced"])
         self.assertFalse(result["passed"])
+
+
+class GitCommitShaTest(unittest.TestCase):
+    def test_浅层独立目录使用显式提交号(self):
+        script = Path(Path.cwd().anchor) / "audit" / "reporting.py"
+        argv = ["run.py", "--base-url", "https://localhost", "--git-commit-sha", SHA]
+        with (
+            patch("reporting.__file__", str(script)),
+            patch.object(Path, "exists", return_value=False),
+            patch("sys.argv", argv),
+        ):
+            self.assertEqual(SHA, parse_args().git_commit_sha)
+
+    def test_读取最近的祖先仓库并拒绝不匹配的提交号(self):
+        with TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            (parent / ".git").mkdir()
+            root = parent / "worktree"
+            root.mkdir()
+            (root / ".git").touch()
+            script = root / "bundle" / "scripts" / "loadtest" / "reporting.py"
+            with (
+                patch("reporting.__file__", str(script)),
+                patch("reporting.subprocess.run", return_value=SimpleNamespace(stdout=SHA)) as rev_parse,
+            ):
+                self.assertEqual(SHA, git_commit_sha(None))
+                with self.assertRaisesRegex(ValueError, "Git HEAD 与报告版本不一致"):
+                    git_commit_sha("b" * 40)
+                self.assertEqual(
+                    ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+                    rev_parse.call_args.args[0],
+                )
 
 
 class WindowTest(unittest.TestCase):

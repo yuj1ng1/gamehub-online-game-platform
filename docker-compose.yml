@@ -1,3 +1,5 @@
+name: juwan-platform
+
 # 为三个服务限制 Docker 标准输出日志占用，应用文件日志仍由 Logback 轮转。
 x-logging: &default-logging
   driver: json-file

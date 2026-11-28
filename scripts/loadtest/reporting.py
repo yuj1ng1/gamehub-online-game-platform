@@ -20,8 +20,9 @@ def git_commit_sha(explicit):
     """在独立客户端仅部署脚本时，可传入发布版本的完整 SHA。"""
     if explicit is not None and not is_commit_sha(explicit):
         raise ValueError("--git-commit-sha 须为 40 位小写 Git SHA")
-    root = Path(__file__).resolve().parents[2]
-    if not (root / ".git").exists():
+    ancestors = Path(__file__).resolve().parents
+    root = next((parent for parent in ancestors if (parent / ".git").exists()), None)
+    if root is None:
         if explicit is None:
             raise ValueError("脚本不在 Git 检出目录内，请通过 --git-commit-sha 提供发布版本")
         return explicit

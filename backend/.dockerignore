@@ -16,7 +16,7 @@
 **/*.pem
 **/*.p12
 **/*.jks
-**/nginx/certs/**
-**/target/**
-**/node_modules/**
-**/dist/**
+**/nginx/certs
+**/target
+**/node_modules
+**/dist
