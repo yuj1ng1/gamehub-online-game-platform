@@ -1,0 +1,32 @@
+{
+  "gitCommitSha": "014e01cd37edc38cd709c78ca25c5046cc24409c",
+  "startedAtUtc": "2026-11-29T03:47:03.588964Z",
+  "endedAtUtc": "2026-11-29T04:22:55.260694Z",
+  "samplingStartedAtUtc": "2026-11-29T03:47:04.479369Z",
+  "samplingEndedAtUtc": "2026-11-29T04:22:54.479926Z",
+  "requested_duration_seconds": 2150,
+  "observed_sampling_seconds": 2150.001,
+  "host_sample_interval_seconds": 1.0,
+  "enqueue": {
+    "samples": 862292,
+    "p95_upper_bound_ms": 1.0,
+    "within_20ms": 862280,
+    "p95_limit_ms": 20,
+    "passed": true
+  },
+  "host": {
+    "samples": 2150,
+    "logical_cpus": 2,
+    "total_memory_mib": 1736.91,
+    "peak_used_mib": 1496.34,
+    "peak_used_exclusive_limit_mib": 1792,
+    "minimum_available_mib": 240.57,
+    "available_minimum_limit_mib": 256,
+    "average_cpu_pct": 27.897,
+    "average_cpu_limit_pct": 80,
+    "passed": false
+  },
+  "oom_observed": false,
+  "observed_checks_passed": false,
+  "formal_window": true
+}
